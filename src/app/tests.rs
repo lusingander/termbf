@@ -73,12 +73,14 @@ fn editing_does_not_trigger_playback_shortcuts() {
         KeyCode::Char('q'),
         KeyCode::Char(' '),
         KeyCode::Char('r'),
+        KeyCode::Left,
+        KeyCode::Char('x'),
         KeyCode::Right,
         KeyCode::Esc,
     ] {
         press(&mut app, key);
     }
-    assert_eq!(app.interpreter.unread_input(), b"q r");
+    assert_eq!(app.interpreter.unread_input(), b"q xr");
     assert_eq!(app.state, State::Ready);
     assert!(!app.quit);
 }
@@ -118,14 +120,16 @@ fn undo_after_an_error_only_reverts_the_last_success() {
     app.advance(State::Running);
     assert!(matches!(app.state, State::Error(_)));
     assert_eq!(app.history.recent().count(), 1);
-    assert_eq!(app.step_back().unwrap().pc_before, 0);
+    press(&mut app, KeyCode::Left);
+    assert_eq!(app.history.recent().count(), 0);
     assert_eq!(app.state, State::Ready);
     assert_eq!(app.interpreter.memory(), &[0]);
     assert_eq!(app.step_back(), Err("At start of program"));
 
     let mut app = test_app("<");
     app.advance(State::Paused);
-    assert_eq!(app.step_back(), Err("At start of program"));
+    press(&mut app, KeyCode::Left);
+    assert!(screen(&app, 24, 8).contains("At start of program"));
     assert!(matches!(app.state, State::Error(_)));
 }
 
@@ -136,10 +140,11 @@ fn default_history_keeps_ten_thousand_undos_and_recent_events() {
         app.advance(State::Running);
     }
     for _ in 0..10_000 {
-        app.step_back().unwrap();
+        press(&mut app, KeyCode::Left);
     }
     assert_eq!(app.state, State::Paused);
-    assert_eq!(app.step_back(), Err("History limit reached"));
+    press(&mut app, KeyCode::Left);
+    assert!(screen(&app, 24, 8).contains("History limit reached"));
     assert_eq!(app.interpreter.total_step_count(), 100);
     assert_eq!(app.history.recent().count(), 64);
     assert_eq!(app.interpreter.memory(), &[1]);
@@ -701,4 +706,28 @@ fn completion_sweeps_once_and_restores_the_output_color() {
     assert_ne!(cell.fg, highlight);
     assert_eq!(cell.fg, ratatui::style::Color::Rgb(81, 224, 197));
     assert!(!app.motion.active());
+}
+
+#[test]
+fn left_retraces_echo_input_branches_and_output_from_done() {
+    let mut app = test_app(include_str!("../../bf/echo.bf"));
+    app.interpreter.set_input(b"Rust");
+    let mut states = Vec::new();
+    while app.state != State::Done {
+        states.push((app.interpreter.input_pos(), screen(&app, 80, 24)));
+        press(&mut app, KeyCode::Right);
+    }
+    assert_eq!(states.len(), 14);
+    assert_eq!(app.interpreter.output(), b"Rust");
+    for (pos, view) in states.into_iter().rev() {
+        press(&mut app, KeyCode::Left);
+        assert_eq!(app.interpreter.input_pos(), pos);
+        app.motion.elapse(Duration::from_secs(1));
+        assert_eq!(screen(&app, 80, 24), view);
+    }
+    assert_eq!(app.state, State::Ready);
+    press(&mut app, KeyCode::Left);
+    assert!(screen(&app, 80, 24).contains("At start of program"));
+    press(&mut app, KeyCode::Right);
+    assert!(app.rewind_notice.is_none());
 }

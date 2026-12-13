@@ -315,3 +315,19 @@ fn replay_has_the_same_result_at_every_rate_with_or_without_motion() {
         }
     }
 }
+
+#[test]
+fn left_pauses_and_undoes_one_step_even_when_another_is_due() {
+    let mut app = test_app("+[]");
+    let (_, frames) = script(
+        &mut app,
+        [
+            (0, key(KeyCode::Char(' '))),
+            (62_500, None),
+            (62_500, None),
+            (62_500, key(KeyCode::Left)),
+            (0, key(KeyCode::Char('q'))),
+        ],
+    );
+    assert_eq!(frames.last(), Some(&(State::Paused, 1)));
+}
