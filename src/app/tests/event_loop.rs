@@ -1,0 +1,147 @@
+use std::cell::Cell;
+
+use super::*;
+
+fn key(code: KeyCode) -> Option<Event> {
+    Some(Event::Key(KeyEvent::from(code)))
+}
+
+fn script(
+    app: &mut App,
+    inputs: impl IntoIterator<Item = (u64, Option<Event>)>,
+) -> (Vec<Option<Duration>>, Vec<(State, usize)>) {
+    let time = Cell::new(Instant::now());
+    let mut inputs = inputs.into_iter();
+    let mut waits = Vec::new();
+    let mut frames = Vec::new();
+    app.run(
+        || time.get(),
+        |timeout| {
+            waits.push(timeout);
+            let (elapsed, event) = inputs.next().expect("unexpected wait");
+            time.set(time.get() + Duration::from_micros(elapsed));
+            Ok(event)
+        },
+        |app| {
+            frames.push((app.state, app.interpreter.total_step_count()));
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert!(inputs.next().is_none());
+    (waits, frames)
+}
+
+#[test]
+fn input_preempts_due_loop_steps_and_paused_time_is_not_replayed() {
+    let mut app = test_app("+[]");
+    let space = || key(KeyCode::Char(' '));
+    let (waits, frames) = script(
+        &mut app,
+        [
+            (0, space()),
+            (62_500, None),
+            (62_500, None),
+            (62_500, None),
+            (62_500, space()),
+            (60_000_000, Some(Event::Resize(80, 24))),
+            (60_000_000, space()),
+            (62_500, key(KeyCode::Right)),
+            (0, key(KeyCode::Char('q'))),
+        ],
+    );
+    let period = Some(Duration::from_micros(62_500));
+    assert_eq!(
+        waits,
+        [
+            None, period, period, period, period, None, None, period, None
+        ]
+    );
+    assert_eq!(
+        frames,
+        [
+            (State::Ready, 0),
+            (State::Running, 0),
+            (State::Running, 1),
+            (State::Running, 2),
+            (State::Running, 3),
+            (State::Paused, 3),
+            (State::Paused, 3),
+            (State::Running, 3),
+            (State::Paused, 4),
+        ]
+    );
+}
+
+#[test]
+fn speed_changes_rebase_time_and_completion_bypasses_the_frame_limit() {
+    let mut app = test_app("+++.");
+    let (waits, frames) = script(
+        &mut app,
+        [
+            (0, key(KeyCode::Char(' '))),
+            (60_000, key(KeyCode::Up)),
+            (20_000, key(KeyCode::Up)),
+            (6_250, None),
+            (6_250, None),
+            (6_250, None),
+            (6_250, None),
+            (0, key(KeyCode::Char('q'))),
+        ],
+    );
+    assert_eq!(waits[3..7], [Some(Duration::from_micros(6250)); 4]);
+    assert_eq!(waits.last(), Some(&None));
+    assert_eq!(frames.len(), 5);
+    assert_eq!(frames.last(), Some(&(State::Done, 4)));
+    assert_eq!(app.interpreter.output(), &[3]);
+    assert_eq!(app.history.recent().count(), 4);
+}
+
+#[test]
+fn speed_clamps_at_both_ends_and_survives_reset() {
+    let mut app = test_app("++");
+    for expected in [48, 160, 160] {
+        press(&mut app, KeyCode::Up);
+        assert_eq!(app.speed.rate(), expected);
+    }
+    press(&mut app, KeyCode::Right);
+    press(&mut app, KeyCode::Char('r'));
+    assert_eq!(app.speed.rate(), 160);
+    for expected in [48, 16, 4, 4] {
+        press(&mut app, KeyCode::Down);
+        assert_eq!(app.speed.rate(), expected);
+    }
+}
+
+#[test]
+fn idle_wait_has_no_deadline_and_release_does_not_redraw() {
+    let mut app = test_app("");
+    let mut release = KeyEvent::from(KeyCode::Char('q'));
+    release.kind = KeyEventKind::Release;
+    let (waits, frames) = script(
+        &mut app,
+        [
+            (5_000_000, Some(Event::Key(release))),
+            (5_000_000, key(KeyCode::Char('q'))),
+        ],
+    );
+    assert_eq!(waits, [None, None]);
+    assert_eq!(frames, [(State::Done, 0)]);
+}
+
+#[test]
+fn input_and_draw_errors_leave_the_loop() {
+    let mut app = test_app("+");
+    let err = app
+        .run(Instant::now, |_| Err(io::Error::other("input")), |_| Ok(()))
+        .unwrap_err();
+    assert_eq!(err.to_string(), "input");
+    let err = app
+        .run(
+            Instant::now,
+            |_| unreachable!(),
+            |_| Err(io::Error::other("draw")),
+        )
+        .unwrap_err();
+    assert_eq!(err.to_string(), "draw");
+}
