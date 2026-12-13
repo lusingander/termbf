@@ -33,6 +33,26 @@ pub(super) fn source_text(app: &App, area: Rect) -> Text<'_> {
         .filter(|e| matches!(e.change, Change::Branch { taken: true, .. }))
         .and_then(|_| vm.current_position())
         .map(|p| p.bytes().start);
+    let scope = app.motion.iter().find_map(|pulse| {
+        let event = pulse.event;
+        let Change::Branch { taken, matching_pc } = event.change else {
+            return None;
+        };
+        let from = event.pc_before;
+        let head = if taken {
+            let distance = (from.abs_diff(matching_pc) as f32 * pulse.progress()).round() as usize;
+            if from < matching_pc {
+                from + distance
+            } else {
+                from - distance
+            }
+        } else {
+            matching_pc
+        };
+        let pos = |pc: usize| program.instructions[pc].position.bytes().start;
+        let range = pos(from.min(matching_pc))..=pos(from.max(matching_pc));
+        Some((range, pos(head), pulse.progress()))
+    });
     let recent: Vec<_> = app
         .recent()
         .take(4)
@@ -67,7 +87,7 @@ pub(super) fn source_text(app: &App, area: Rect) -> Text<'_> {
             }
             for (offset, glyph) in text[left..right].grapheme_indices(true) {
                 let byte = start + left + offset;
-                let style = if Some(byte) == focus {
+                let mut style = if Some(byte) == focus {
                     let bg = if matches!(app.state, State::Error(_)) {
                         Color::Red
                     } else {
@@ -88,6 +108,20 @@ pub(super) fn source_text(app: &App, area: Rect) -> Text<'_> {
                 } else {
                     Style::new().fg(Color::DarkGray)
                 };
+                if let Some((range, head, t)) = &scope {
+                    if range.contains(&byte) && Some(byte) != focus {
+                        let violet = ratatui::style::Color::Rgb(192, 154, 255);
+                        let intensity = if byte == *head { 0.85 } else { 0.20 };
+                        style = style.bg(super::glow::blend(
+                            super::PANEL,
+                            violet,
+                            intensity * (1. - t),
+                        ));
+                        if byte == *head {
+                            style = style.add_modifier(Modifier::BOLD);
+                        }
+                    }
+                }
                 spans.push(Span::styled(display(glyph), style));
             }
             if right < text.len() {
