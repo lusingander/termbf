@@ -135,6 +135,30 @@ impl Interpreter {
         self.step_count = 0;
     }
 
+    /// Undo the latest successful step of this run, in reverse execution order.
+    #[cfg_attr(not(test), expect(dead_code))]
+    pub fn undo(&mut self, event: StepEvent) {
+        debug_assert_eq!(self.cur, event.pc_after);
+        debug_assert_eq!(self.ptr, event.ptr_after);
+        match event.change {
+            Change::Write { before, .. } => self.memory[event.ptr_before] = before,
+            Change::Input {
+                before, consumed, ..
+            } => {
+                self.memory[event.ptr_before] = before;
+                self.input_pos -= usize::from(consumed);
+            }
+            Change::Output { byte } => {
+                let removed = self.output.pop();
+                debug_assert_eq!(removed, Some(byte));
+            }
+            Change::Move | Change::Branch { .. } => {}
+        }
+        self.ptr = event.ptr_before;
+        self.cur = event.pc_before;
+        self.step_count -= 1;
+    }
+
     pub fn step(&mut self) -> Result<Option<StepEvent>, RuntimeError> {
         let Some(instruction) = self.program.instructions.get(self.cur) else {
             return Ok(None);
@@ -302,6 +326,60 @@ mod tests {
                 }
             );
         }
+    }
+
+    #[test]
+    fn every_step_round_trips_and_replays_identically() {
+        let mut tape = vm(",>++[<+>-]<.", 2, false);
+        tape.set_input(b"A");
+        let snapshot = |vm: &Interpreter| {
+            (
+                vm.cur,
+                vm.current_position(),
+                vm.ptr,
+                vm.memory.clone(),
+                vm.input_pos,
+                vm.output.clone(),
+                vm.step_count,
+            )
+        };
+        let mut states = vec![snapshot(&tape)];
+        let mut events = Vec::new();
+        for _ in 0..17 {
+            events.push(tape.step().unwrap().unwrap());
+            states.push(snapshot(&tape));
+        }
+        assert!(tape.end());
+        assert_eq!(tape.output(), b"C");
+        assert_eq!(events[9].pc_after, 5);
+        assert_eq!(events[14].pc_after, 10);
+        for (index, &event) in events.iter().enumerate().rev() {
+            tape.undo(event);
+            assert_eq!(snapshot(&tape), states[index], "undo to step {index}");
+        }
+        for (index, &event) in events.iter().enumerate() {
+            assert_eq!(tape.step(), Ok(Some(event)));
+            assert_eq!(snapshot(&tape), states[index + 1]);
+        }
+    }
+
+    #[test]
+    fn undo_restores_wrapping_writes_and_eof_without_rewinding_unread_bytes() {
+        let mut tape = vm("-,.,.", 1, false);
+        tape.set_input(b"A");
+        let events: Vec<_> = (0..5).map(|_| tape.step().unwrap().unwrap()).collect();
+        assert_eq!(tape.output(), &[b'A', 0]);
+        tape.undo(events[4]);
+        assert_eq!(tape.output(), b"A");
+        tape.undo(events[3]);
+        assert_eq!(tape.memory(), b"A");
+        assert!(tape.unread_input().is_empty());
+        tape.undo(events[2]);
+        tape.undo(events[1]);
+        assert_eq!(tape.memory(), &[255]);
+        assert_eq!(tape.unread_input(), b"A");
+        tape.undo(events[0]);
+        assert_eq!(tape.memory(), &[0]);
     }
 
     #[test]
