@@ -108,18 +108,19 @@ pub(super) fn source_text(app: &App, area: Rect) -> Text<'_> {
                 } else {
                     Style::new().fg(Color::DarkGray)
                 };
-                if let Some((range, head, t)) = &scope {
-                    if range.contains(&byte) && Some(byte) != focus {
-                        let violet = ratatui::style::Color::Rgb(192, 154, 255);
-                        let intensity = if byte == *head { 0.85 } else { 0.20 };
-                        style = style.bg(super::glow::blend(
-                            super::PANEL,
-                            violet,
-                            intensity * (1. - t),
-                        ));
-                        if byte == *head {
-                            style = style.add_modifier(Modifier::BOLD);
-                        }
+                if let Some((range, head, t)) = &scope
+                    && range.contains(&byte)
+                    && Some(byte) != focus
+                {
+                    let violet = ratatui::style::Color::Rgb(192, 154, 255);
+                    let intensity = if byte == *head { 0.85 } else { 0.20 };
+                    style = style.bg(super::glow::blend(
+                        super::PANEL,
+                        violet,
+                        intensity * (1. - t),
+                    ));
+                    if byte == *head {
+                        style = style.add_modifier(Modifier::BOLD);
                     }
                 }
                 spans.push(Span::styled(display(glyph), style));

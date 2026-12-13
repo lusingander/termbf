@@ -6,10 +6,10 @@ use std::{
 use ratatui::crossterm::event::{self, Event};
 
 pub fn wait(timeout: Option<Duration>) -> io::Result<Option<Event>> {
-    if let Some(timeout) = timeout {
-        if !event::poll(timeout)? {
-            return Ok(None);
-        }
+    if let Some(timeout) = timeout
+        && !event::poll(timeout)?
+    {
+        return Ok(None);
     }
     event::read().map(Some)
 }

@@ -39,16 +39,16 @@ pub(super) fn tape(buf: &mut Buffer, parts: &Layout, app: &App) {
             }
             Change::Write { .. } => MINT,
             Change::Move => {
-                if !pulse.shifted && parts.trace.height > 0 {
-                    if let Some(start) = window.center(event.ptr_before) {
-                        let head = x as f32 + (start as f32 - x as f32) * (1. - t).powi(3);
-                        for col in start.min(x)..=start.max(x) {
-                            let intensity =
-                                (1. - (head - col as f32).abs() / 4.).max(0.) * (1. - t);
-                            if intensity > 0. {
-                                buf[(col, parts.trace.bottom() - 1)]
-                                    .set_bg(blend(PANEL, CYAN, intensity));
-                            }
+                if !pulse.shifted
+                    && parts.trace.height > 0
+                    && let Some(start) = window.center(event.ptr_before)
+                {
+                    let head = x as f32 + (start as f32 - x as f32) * (1. - t).powi(3);
+                    for col in start.min(x)..=start.max(x) {
+                        let intensity = (1. - (head - col as f32).abs() / 4.).max(0.) * (1. - t);
+                        if intensity > 0. {
+                            buf[(col, parts.trace.bottom() - 1)]
+                                .set_bg(blend(PANEL, CYAN, intensity));
                         }
                     }
                 }
