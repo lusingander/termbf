@@ -53,6 +53,7 @@ pub enum EditState {
 
 pub struct App {
     pub state: State,
+    pub rewind_notice: Option<&'static str>,
     pub edit_state: EditState,
     pub filename: String,
     pub reads_input: bool,
@@ -74,6 +75,7 @@ impl App {
 
         App {
             state: State::initial(&interpreter),
+            rewind_notice: None,
             edit_state: EditState::None,
             filename: String::new(),
             reads_input: interpreter
@@ -194,6 +196,7 @@ impl App {
             return;
         }
 
+        self.rewind_notice = None;
         self.motion.interrupt();
         if self.edit_state == EditState::EditInput {
             match key {
@@ -225,6 +228,10 @@ impl App {
                 );
             }
             key_code!(KeyCode::End) => self.output.end(),
+            key_code!(KeyCode::Left) => {
+                self.pause();
+                self.rewind_notice = self.step_back().err();
+            }
             key_code!(KeyCode::Right) => self.step_forward(),
             key_code_char!('a') => self.motion.toggle(),
             key_code_char!('r') => self.reset_playback(),
@@ -316,7 +323,6 @@ impl App {
         }
     }
 
-    #[cfg_attr(not(test), expect(dead_code))]
     fn step_back(&mut self) -> Result<StepEvent, &'static str> {
         let event = self.history.pop_undo().ok_or_else(|| {
             if self.interpreter.total_step_count() == 0 {

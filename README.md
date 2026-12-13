@@ -33,7 +33,7 @@ Moving off the tape or writing more than 16 MiB of output stops execution.
 
 ## Playback
 
-Press Space to play, pause, or replay a finished program. Right pauses and runs one instruction. Up and Down select 4, 16 (default), 48, or 160 instructions per second. Press `r` to reset, Esc to pause, and `q` or Ctrl+C to quit.
+Press Space to play, pause, or replay a finished program. Right and Left pause playback and step forward or back one instruction. Left can undo up to 10,000 successful instructions, including after completion or a runtime error. Up and Down select 4, 16 (default), 48, or 160 instructions per second. Press `r` to reset, Esc to pause, and `q` or Ctrl+C to quit.
 
 Press `a` to toggle animations, or start with `--no-motion`. The trace and output remain visible with animations off. Reset preserves this setting.
 

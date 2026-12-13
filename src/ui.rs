@@ -345,10 +345,14 @@ fn help(app: &App, output: Rect) -> String {
     if app.edit_state == EditState::EditInput {
         return " Esc apply   Ctrl+C quit".into();
     }
+    if let Some(reason) = app.rewind_notice {
+        return format!(" {reason}");
+    }
     let mut hints = match app.state {
-        State::Running => vec!["Space pause", "→ step"],
-        State::Ready | State::Paused => vec!["Space play", "→ step"],
-        State::Done if app.interpreter.total_step_count() > 0 => vec!["Space replay"],
+        State::Running => vec!["Space pause", "←→ step"],
+        State::Ready | State::Paused => vec!["Space play", "←→ step"],
+        State::Done if app.interpreter.total_step_count() > 0 => vec!["Space replay", "← back"],
+        State::Error(_) if app.interpreter.total_step_count() > 0 => vec!["← back"],
         State::Done | State::Error(_) => vec![],
     };
     hints.extend(["↑↓ speed", "r reset"]);
