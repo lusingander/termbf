@@ -538,12 +538,14 @@ fn output_lights_the_origin_then_sweeps_the_latest_glyph() {
     assert_eq!(lit[(x, 14)].bg, Color::Rgb(255, 250, 205));
     assert_eq!(lit[(2, 17)].symbol(), "█");
     assert_eq!(lit[(2, 17)].fg, gold);
+    assert_ne!(lit[(2, 17)].fg, lit[(2, 17)].bg);
     assert_eq!(lit[(1, 21)].symbol(), "t");
     assert_eq!(lit[(1, 21)].fg, gold);
     app.motion.elapse(Duration::from_millis(230));
     let sweep = frame(&app);
     assert_eq!(sweep[(2, 17)].fg, mint);
     assert_eq!(sweep[(4, 18)].fg, gold);
+    assert_ne!(sweep[(4, 18)].fg, sweep[(4, 18)].bg);
     app.motion.elapse(Duration::from_millis(90));
     let settled = frame(&app);
     assert_eq!(settled[(4, 18)].fg, mint);
