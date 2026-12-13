@@ -6,6 +6,7 @@ use std::{
 };
 
 use history::History;
+pub(crate) use history::RECENT_LIMIT;
 use laurier::{key_code, key_code_char};
 use ratatui::{
     Terminal,

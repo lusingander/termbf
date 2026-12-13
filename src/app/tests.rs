@@ -380,3 +380,32 @@ fn compact_header_preserves_status_and_the_tape_follows_the_last_cell() {
         assert_eq!(view.replace(' ', "").contains(&app.filename), width >= 60);
     }
 }
+
+#[test]
+fn trace_projects_recent_moves_above_the_resized_tape() {
+    let program = Program::parse(">>>>>>>>".into()).unwrap();
+    let vm = Interpreter::new(program, b"", DEFAULT_CELLS, false).unwrap();
+    let mut app = App::new(vm, false);
+    for _ in 0..8 {
+        press(&mut app, KeyCode::Right);
+    }
+    for (width, height) in [(60, 18), (80, 24), (120, 40)] {
+        app.resize(Size::new(width, height));
+        let window = app.tape_window(width);
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        terminal.draw(|frame| ui::render(frame, &app)).unwrap();
+        let buf = terminal.backend().buffer();
+        let x = window.center(8).unwrap();
+        let address = (0..height)
+            .find(|&y| {
+                buf[(x, y)].symbol() == "8" && buf[(x, y)].bg == ratatui::style::Color::Yellow
+            })
+            .unwrap();
+        let bottom = address - if height >= 30 { 2 } else { 1 };
+        assert_eq!(buf[(x, bottom)].symbol(), "⡀");
+        assert_eq!(buf[(x - 1, bottom)].symbol(), "⣀");
+        assert_eq!(buf[(x, bottom - 2)].symbol(), "┊");
+        let edge = if window.base == 3 { "⠤" } else { "⠒" };
+        assert_eq!(buf[(0, bottom - 1)].symbol(), edge);
+    }
+}

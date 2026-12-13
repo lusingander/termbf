@@ -3,7 +3,7 @@ use std::collections::VecDeque;
 use crate::interpreter::StepEvent;
 
 const UNDO_LIMIT: usize = 10_000;
-const RECENT_LIMIT: usize = 64;
+pub(crate) const RECENT_LIMIT: usize = 64;
 
 pub(super) struct History {
     events: VecDeque<StepEvent>,

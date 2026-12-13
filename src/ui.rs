@@ -1,5 +1,6 @@
 mod output;
 mod source;
+mod trace;
 pub use output::OutputView;
 
 use ratatui::{
@@ -29,7 +30,8 @@ pub fn too_small(size: Size) -> bool {
 
 struct Layout {
     source: Rect,
-    tape_title: Rect,
+    trace_title: Rect,
+    trace: Rect,
     tape: Rect,
     detail: Rect,
     input: Rect,
@@ -49,14 +51,19 @@ impl Layout {
                 || app.edit_state != EditState::None,
         );
         let title = u16::from(normal);
-        let tape = if normal && height >= 22 { 3 } else { 2 };
+        let tape = if normal && height >= 30 { 3 } else { 2 };
         let detail = u16::from(height >= 10 && width >= 36);
         // Header, output title and footer always occupy one row each.
         let body = height - 3 - title - tape - detail - input - debug;
-        let source = if normal {
-            (body / 2).min(12)
+        let (source, output) = if normal {
+            match height {
+                30.. => (5, 4),
+                22.. => (3, 2),
+                _ => (2, 2),
+            }
         } else {
-            (body / 2).clamp(1, 3)
+            let source = (body / 2).clamp(1, 3);
+            (source, (body - source).min(2))
         };
         let mut y = 1;
         let mut rows = |n| {
@@ -66,12 +73,13 @@ impl Layout {
         };
         Self {
             source: rows(source),
-            tape_title: rows(title),
+            trace_title: rows(title),
+            trace: rows(body - source - output),
             tape: rows(tape),
             detail: rows(detail),
             input: rows(input),
             output_title: rows(1),
-            output: rows(body - source),
+            output: rows(output),
             debug: rows(debug),
         }
     }
@@ -102,14 +110,8 @@ pub fn render(f: &mut Frame, app: &App) {
         bytes: vm.memory(),
         ptr: vm.current_ptr(),
     };
-    let range = memory.window;
-    let last = range.base + range.count - 1;
-    band(
-        f,
-        parts.tape_title,
-        "TAPE",
-        &format!("{:02}–{last:02}   {} cells", range.base, memory.bytes.len()),
-    );
+    band(f, parts.trace_title, "TRACE", "+ add  - sub  ↶ loop  . out");
+    trace::render(f.buffer_mut(), parts.trace, memory.window, app);
     f.render_widget(memory, parts.tape);
     render_detail(f, parts.detail, app);
     if parts.input.height > 0 {
