@@ -1,3 +1,4 @@
+mod banner;
 mod output;
 mod source;
 mod trace;
@@ -36,6 +37,7 @@ struct Layout {
     detail: Rect,
     input: Rect,
     output_title: Rect,
+    banner: Rect,
     output: Rect,
     debug: Rect,
 }
@@ -65,6 +67,11 @@ impl Layout {
             let source = (body / 2).clamp(1, 3);
             (source, (body - source).min(2))
         };
+        let banner = if normal && height >= 24 && (input == 0 || height >= 25) {
+            4
+        } else {
+            0
+        };
         let mut y = 1;
         let mut rows = |n| {
             let area = Rect::new(0, y, width, n);
@@ -74,11 +81,12 @@ impl Layout {
         Self {
             source: rows(source),
             trace_title: rows(title),
-            trace: rows(body - source - output),
+            trace: rows(body - source - output - banner),
             tape: rows(tape),
             detail: rows(detail),
             input: rows(input),
             output_title: rows(1),
+            banner: rows(banner),
             output: rows(output),
             debug: rows(debug),
         }
@@ -127,6 +135,7 @@ pub fn render(f: &mut Frame, app: &App) {
         },
         &format!("{} B", vm.output().len()),
     );
+    banner::render(f.buffer_mut(), parts.banner, vm.output());
     for (row, text) in parts
         .output
         .rows()
