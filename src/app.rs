@@ -183,8 +183,6 @@ impl App {
     }
 
     fn handle_key_event(&mut self, key: KeyEvent) {
-        use ratatui as ratatui_crossterm;
-
         if ui::too_small(self.size) {
             self.quit = matches!(key, key_code_char!('q') | key_code_char!('c', Ctrl));
             return;
