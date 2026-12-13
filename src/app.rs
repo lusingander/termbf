@@ -258,7 +258,7 @@ impl App {
 
     fn advance(&mut self, active: State) {
         match self.interpreter.step() {
-            Ok(Some(())) if !self.interpreter.end() => {
+            Ok(Some(_)) if !self.interpreter.end() => {
                 self.state = active;
                 return;
             }

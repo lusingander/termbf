@@ -22,6 +22,36 @@ impl std::fmt::Display for RuntimeError {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StepEvent {
+    pub pc_before: usize,
+    pub pc_after: usize,
+    pub ptr_before: usize,
+    pub ptr_after: usize,
+    pub change: Change,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Change {
+    Write {
+        before: u8,
+        after: u8,
+    },
+    Move,
+    Branch {
+        taken: bool,
+        matching_pc: usize,
+    },
+    Input {
+        before: u8,
+        after: u8,
+        consumed: bool,
+    },
+    Output {
+        byte: u8,
+    },
+}
+
 pub struct Interpreter {
     memory: Vec<u8>,
     ptr: usize,
@@ -105,7 +135,7 @@ impl Interpreter {
         self.step_count = 0;
     }
 
-    pub fn step(&mut self) -> Result<Option<()>, RuntimeError> {
+    pub fn step(&mut self) -> Result<Option<StepEvent>, RuntimeError> {
         let Some(instruction) = self.program.instructions.get(self.cur) else {
             return Ok(None);
         };
@@ -117,21 +147,42 @@ impl Interpreter {
             .step_count
             .checked_add(1)
             .ok_or_else(|| error("step counter overflow"))?;
-        let cells = self.memory.len();
-        let value = &mut self.memory[self.ptr];
-        let mut next = self.cur + 1;
-        match instruction.op {
-            Op::Plus if self.strict && *value == u8::MAX => return Err(error("cell overflow")),
-            Op::Minus if self.strict && *value == 0 => return Err(error("cell underflow")),
-            Op::Plus => *value = value.wrapping_add(1),
-            Op::Minus => *value = value.wrapping_sub(1),
-            Op::Right if self.ptr == cells - 1 => return Err(error("past right end of tape")),
+        let before = self.memory[self.ptr];
+        let mut ptr_after = self.ptr;
+        let mut pc_after = self.cur + 1;
+        let change = match instruction.op {
+            Op::Plus if self.strict && before == u8::MAX => return Err(error("cell overflow")),
+            Op::Minus if self.strict && before == 0 => return Err(error("cell underflow")),
+            Op::Plus => Change::Write {
+                before,
+                after: before.wrapping_add(1),
+            },
+            Op::Minus => Change::Write {
+                before,
+                after: before.wrapping_sub(1),
+            },
+            Op::Right if self.ptr == self.memory.len() - 1 => {
+                return Err(error("past right end of tape"));
+            }
             Op::Left if self.ptr == 0 => return Err(error("past left end of tape")),
-            Op::Right => self.ptr += 1,
-            Op::Left => self.ptr -= 1,
-            Op::Open(close) if *value == 0 => next = close + 1,
-            Op::Close(open) if *value != 0 => next = open + 1,
-            Op::Open(_) | Op::Close(_) => {}
+            Op::Right => {
+                ptr_after += 1;
+                Change::Move
+            }
+            Op::Left => {
+                ptr_after -= 1;
+                Change::Move
+            }
+            Op::Open(matching_pc) | Op::Close(matching_pc) => {
+                let taken = match instruction.op {
+                    Op::Open(_) => before == 0,
+                    _ => before != 0,
+                };
+                if taken {
+                    pc_after = matching_pc + 1;
+                }
+                Change::Branch { taken, matching_pc }
+            }
             Op::Output => {
                 if self.output.len() == MAX_OUTPUT {
                     return Err(error("output limit reached (16 MiB)"));
@@ -139,20 +190,41 @@ impl Interpreter {
                 self.output
                     .try_reserve(1)
                     .map_err(|_| error("cannot allocate output"))?;
-                self.output.push(*value);
+                Change::Output { byte: before }
             }
             Op::Input => {
-                if let Some(&byte) = self.input.get(self.input_pos) {
-                    *value = byte;
-                    self.input_pos += 1;
-                } else {
-                    *value = 0;
+                let byte = self.input.get(self.input_pos);
+                Change::Input {
+                    before,
+                    after: byte.copied().unwrap_or(0),
+                    consumed: byte.is_some(),
                 }
             }
+        };
+
+        // All fallible checks have passed. Apply exactly the change we report.
+        let event = StepEvent {
+            pc_before: self.cur,
+            pc_after,
+            ptr_before: self.ptr,
+            ptr_after,
+            change,
+        };
+        match change {
+            Change::Write { after, .. } => self.memory[self.ptr] = after,
+            Change::Input {
+                after, consumed, ..
+            } => {
+                self.memory[self.ptr] = after;
+                self.input_pos += usize::from(consumed);
+            }
+            Change::Output { byte } => self.output.push(byte),
+            Change::Move | Change::Branch { .. } => {}
         }
-        self.cur = next;
+        self.ptr = ptr_after;
+        self.cur = pc_after;
         self.step_count = steps;
-        Ok(Some(()))
+        Ok(Some(event))
     }
 }
 
@@ -183,6 +255,56 @@ mod tests {
     }
 
     #[test]
+    fn events_separate_matching_brackets_from_destinations() {
+        use Change::*;
+        let mut tape = vm("[+]>++[-]<.", 2, false);
+        let branch = |taken, matching_pc| Branch { taken, matching_pc };
+        let write = |before, after| Write { before, after };
+        for (pc_before, pc_after, ptr_before, ptr_after, change) in [
+            (0, 3, 0, 0, branch(true, 2)),
+            (3, 4, 0, 1, Move),
+            (4, 5, 1, 1, write(0, 1)),
+            (5, 6, 1, 1, write(1, 2)),
+            (6, 7, 1, 1, branch(false, 8)),
+            (7, 8, 1, 1, write(2, 1)),
+            (8, 7, 1, 1, branch(true, 6)),
+            (7, 8, 1, 1, write(1, 0)),
+            (8, 9, 1, 1, branch(false, 6)),
+            (9, 10, 1, 0, Move),
+            (10, 11, 0, 0, Output { byte: 0 }),
+        ] {
+            assert_eq!(
+                tape.step(),
+                Ok(Some(StepEvent {
+                    pc_before,
+                    pc_after,
+                    ptr_before,
+                    ptr_after,
+                    change
+                }))
+            );
+        }
+        assert_eq!(tape.step(), Ok(None));
+    }
+
+    #[test]
+    fn input_events_distinguish_nul_from_eof_even_without_a_value_change() {
+        let mut tape = vm(",,", 1, false);
+        tape.set_input(&[0]);
+        for consumed in [true, false] {
+            let event = tape.step().unwrap().unwrap();
+            assert_eq!(
+                event.change,
+                Change::Input {
+                    before: 0,
+                    after: 0,
+                    consumed
+                }
+            );
+        }
+    }
+
+    #[test]
     fn rejects_invalid_tape_sizes() {
         for cells in [0, MAX_CELLS + 1, usize::MAX] {
             assert!(
@@ -196,7 +318,7 @@ mod tests {
     fn tape_bounds_do_not_wrap() {
         let mut tape = vm(&(">".repeat(255) + "+>"), 256, false);
         for _ in 0..256 {
-            assert_eq!(tape.step(), Ok(Some(())));
+            assert!(tape.step().unwrap().is_some());
         }
         assert_eq!(tape.current_ptr(), 255);
         assert_eq!(tape.memory()[255], 1);
