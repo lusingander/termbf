@@ -4,7 +4,6 @@ version = "0.1.2"
 edition = "2024"
 description = "Terminal Brainf*ck visualizer"
 authors = ["Kyosuke Fujimoto <kyoro.f@gmail.com>"]
-homepage = "https://github.com/lusingander/termbf"
 repository = "https://github.com/lusingander/termbf"
 readme = "README.md"
 license = "MIT"
