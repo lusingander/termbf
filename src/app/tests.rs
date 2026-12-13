@@ -409,3 +409,63 @@ fn trace_projects_recent_moves_above_the_resized_tape() {
         assert_eq!(buf[(0, bottom - 1)].symbol(), edge);
     }
 }
+
+#[test]
+fn sample_trace_shows_the_staircase_loop_exit_and_output() {
+    let program = Program::parse(std::fs::read_to_string("bf/termbf.bf").unwrap()).unwrap();
+    let vm = Interpreter::new(program, b"", DEFAULT_CELLS, false).unwrap();
+    let mut app = App::new(vm, false);
+    for step in [579, 616, 704, 715, 741] {
+        for _ in app.interpreter.total_step_count()..step {
+            app.advance(State::Paused);
+        }
+        for (width, height) in [(60, 18), (80, 24), (120, 40)] {
+            app.resize(Size::new(width, height));
+            let view = screen(&app, width, height);
+            let cells: Vec<_> = view.chars().collect();
+            let rows: Vec<_> = cells.chunks(width as usize).collect();
+            let start = rows
+                .iter()
+                .position(|row| row.starts_with(&[' ', 'T', 'R']))
+                .unwrap()
+                + 1;
+            let end = rows
+                .iter()
+                .position(|row| row.starts_with(&[' ', '@']))
+                .unwrap()
+                - if height >= 30 { 3 } else { 2 };
+            let trace = &rows[start..end];
+            let x = app
+                .tape_window(width)
+                .center(app.interpreter.current_ptr())
+                .unwrap() as usize;
+            let last = trace.last().unwrap();
+            match step {
+                579 => {
+                    assert_eq!(&last[x + 2..x + 4], &['+', '3']);
+                    if width == 120 {
+                        assert_eq!(trace.iter().filter(|row| row.contains(&'↶')).count(), 2);
+                    }
+                    if width >= 80 {
+                        let mut previous = 0;
+                        for (addr, count) in (2..=6).zip(['3', '4', '6', '7', '8']) {
+                            let col = app.tape_window(width).center(addr).unwrap() as usize;
+                            let row = trace
+                                .iter()
+                                .position(|line| line[col + 2..].starts_with(&['+', count]))
+                                .unwrap();
+                            assert!(row >= previous);
+                            previous = row;
+                        }
+                    }
+                }
+                616 => assert_eq!(last[x], '↶'),
+                704 => assert!(!last.contains(&'↶')),
+                715 => assert_eq!(last[x], 't'),
+                741 => assert_eq!(last[x], 'f'),
+                _ => unreachable!(),
+            }
+            assert_eq!(screen(&app, width, height), view);
+        }
+    }
+}
