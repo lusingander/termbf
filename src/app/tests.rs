@@ -259,3 +259,29 @@ fn manual_and_auto_errors_stop_at_the_same_instruction_until_reset() {
         assert_eq!(app.interpreter.total_step_count(), 0);
     }
 }
+
+#[test]
+fn follows_executed_instructions_and_prioritizes_the_error_on_long_lines() {
+    use ratatui::style::Color;
+    let source = format!(
+        "{}{}+>{}",
+        "説明\n".repeat(80),
+        "あ\te\u{301}👩‍💻".repeat(100),
+        "文".repeat(100)
+    );
+    for (width, height) in [(80, 24), (120, 40)] {
+        let mut app = test_app(&source);
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        for (symbol, color) in [
+            ("+", Color::Yellow),
+            ("+", Color::Yellow),
+            (">", Color::Red),
+        ] {
+            terminal.draw(|frame| ui::render(frame, &app)).unwrap();
+            let cells = terminal.backend().buffer().content();
+            assert!(cells.iter().any(|c| c.symbol() == symbol && c.bg == color));
+            assert_eq!(cells.iter().filter(|c| c.symbol() == "…").count(), 2);
+            press(&mut app, KeyCode::Right);
+        }
+    }
+}

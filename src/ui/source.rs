@@ -1,0 +1,147 @@
+use ratatui::{
+    layout::Rect,
+    style::{Color, Modifier, Style},
+    text::{Line, Span, Text},
+};
+use unicode_segmentation::UnicodeSegmentation;
+use unicode_width::UnicodeWidthStr;
+
+use crate::{
+    app::{App, State},
+    interpreter::Change,
+};
+
+pub(super) fn source_text(app: &App, area: Rect) -> Text<'_> {
+    let vm = &app.interpreter;
+    let program = vm.program();
+    let last = app.recent().next();
+    let active = match (app.state, last) {
+        (State::Error(error), _) => Some(error.position),
+        (_, Some(event)) => Some(program.instructions[event.pc_before].position),
+        _ => vm.current_position(),
+    };
+    let line = active.map_or(0, |pos| pos.line);
+    let height = usize::from(area.height);
+    let count = program.lines().len();
+    let top = line
+        .saturating_sub(height / 2)
+        .min(count.saturating_sub(height));
+    let digits = count.to_string().len().max(2);
+    let width = usize::from(area.width).saturating_sub(digits + 2);
+    let focus = active.map(|pos| pos.bytes().start);
+    let jump = last
+        .filter(|e| matches!(e.change, Change::Branch { taken: true, .. }))
+        .and_then(|_| vm.current_position())
+        .map(|p| p.bytes().start);
+    let recent: Vec<_> = app
+        .recent()
+        .take(4)
+        .map(|e| program.instructions[e.pc_before].position.bytes().start)
+        .collect();
+
+    let lines = program
+        .lines()
+        .enumerate()
+        .skip(top)
+        .take(height)
+        .map(|(i, (start, text))| {
+            let current = active.is_some() && i == line;
+            let mark = if current { '›' } else { ' ' };
+            let color = if current {
+                Color::Yellow
+            } else {
+                Color::DarkGray
+            };
+            let mut spans = vec![Span::styled(format!("{mark}{:>digits$} ", i + 1), color)];
+            if width < 3 {
+                return Line::from(spans);
+            }
+            let anchor = focus
+                .filter(|_| current)
+                .or(jump)
+                .filter(|&byte| (start..start + text.len()).contains(&byte))
+                .map_or(0, |byte| byte - start);
+            let (left, right) = window(text, anchor, width);
+            if left > 0 {
+                spans.push(Span::styled("…", Color::DarkGray));
+            }
+            for (offset, glyph) in text[left..right].grapheme_indices(true) {
+                let byte = start + left + offset;
+                let style = if Some(byte) == focus {
+                    let bg = if matches!(app.state, State::Error(_)) {
+                        Color::Red
+                    } else {
+                        Color::Yellow
+                    };
+                    Style::new()
+                        .fg(Color::Black)
+                        .bg(bg)
+                        .add_modifier(Modifier::BOLD)
+                } else if Some(byte) == jump {
+                    Style::new()
+                        .fg(Color::LightMagenta)
+                        .add_modifier(Modifier::UNDERLINED)
+                } else if recent.contains(&byte) {
+                    Style::new().fg(Color::Cyan)
+                } else if "><+-.,[]".contains(glyph) {
+                    Style::new().fg(if current { Color::White } else { Color::Gray })
+                } else {
+                    Style::new().fg(Color::DarkGray)
+                };
+                spans.push(Span::styled(display(glyph), style));
+            }
+            if right < text.len() {
+                spans.push(Span::styled("…", Color::DarkGray));
+            }
+            Line::from(spans)
+        })
+        .collect::<Vec<_>>();
+    Text::from(lines)
+}
+
+fn display(glyph: &str) -> &str {
+    match glyph {
+        "\t" => "    ",
+        other if other.chars().any(char::is_control) => "·",
+        other => other,
+    }
+}
+
+// Scan outwards from the instruction, even on very long single-line programs.
+fn window(text: &str, anchor: usize, width: usize) -> (usize, usize) {
+    let mut left = anchor;
+    let mut right = anchor;
+    let mut remaining = width - 2;
+    let mut prefix = text[..anchor].grapheme_indices(true).rev().peekable();
+    while let Some(&(index, glyph)) = prefix.peek() {
+        let size = display(glyph).width();
+        if size + width / 2 > remaining {
+            break;
+        }
+        left = index;
+        remaining -= size;
+        prefix.next();
+    }
+    if left == 0 {
+        remaining += 1;
+    }
+    for glyph in text[anchor..].graphemes(true) {
+        let size = display(glyph).width();
+        if size > remaining + usize::from(right + glyph.len() == text.len()) {
+            break;
+        }
+        right += glyph.len();
+        remaining = remaining.saturating_sub(size);
+    }
+    if right == text.len() {
+        for (index, glyph) in prefix {
+            let size = display(glyph).width();
+            if size > remaining {
+                break;
+            }
+            left = index;
+            remaining -= size;
+        }
+    }
+    (left, right)
+}

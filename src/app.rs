@@ -85,7 +85,6 @@ pub struct App {
     pub state: State,
     pub edit_state: EditState,
     pub selected: SelectItem,
-    pub source_scroll_offset: usize,
     pub input_input: Input,
     pub interpreter: Interpreter,
     history: History,
@@ -102,7 +101,6 @@ impl App {
             state: State::initial(&interpreter),
             edit_state: EditState::None,
             selected: SelectItem::Source,
-            source_scroll_offset: 0,
             input_input,
             interpreter,
             history: History::default(),
@@ -110,6 +108,10 @@ impl App {
             debug,
             quit: false,
         }
+    }
+
+    pub fn recent(&self) -> impl Iterator<Item = &StepEvent> {
+        self.history.recent().rev()
     }
 
     pub fn start<B: Backend<Error = io::Error>>(
@@ -197,21 +199,10 @@ impl App {
                 self.selected = self.selected.prev_in_state(self.state);
             }
             key_code_char!('j') => match self.selected {
-                SelectItem::Source => {
-                    let line_count = self.interpreter.program().lines().len();
-                    if self.source_scroll_offset + 1 < line_count {
-                        self.source_scroll_offset += 1;
-                    }
-                }
                 SelectItem::Speed => self.speed.faster(),
                 _ => {}
             },
             key_code_char!('k') => match self.selected {
-                SelectItem::Source => {
-                    if self.source_scroll_offset > 0 {
-                        self.source_scroll_offset = self.source_scroll_offset.saturating_sub(1);
-                    }
-                }
                 SelectItem::Speed => self.speed.slower(),
                 _ => {}
             },

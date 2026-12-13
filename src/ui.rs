@@ -1,10 +1,12 @@
+mod source;
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect},
     style::{Color, Modifier, Style},
-    text::{Line, Span, Text},
+    text::Text,
     widgets::{Block, BorderType, Borders, Padding, Paragraph, Wrap},
 };
+use source::source_text;
 
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
@@ -42,7 +44,15 @@ fn render_outputs(f: &mut Frame, area: Rect, app: &App) {
     let constraints = vec![Min(3), Length(3), Length(3), Length(3)];
     let chunks = Layout::vertical(constraints).split(area);
 
-    let source = source_text(app);
+    let source = source_text(
+        app,
+        Rect::new(
+            0,
+            0,
+            chunks[0].width.saturating_sub(4),
+            chunks[0].height.saturating_sub(2),
+        ),
+    );
     let source_area = build_textarea(app, "Source", source, SelectItem::Source);
     f.render_widget(source_area, chunks[0]);
 
@@ -120,38 +130,6 @@ fn render_debug_info(f: &mut Frame, area: Rect, app: &App) {
         let debug_info = build_debug_info(app);
         f.render_widget(debug_info, area);
     }
-}
-
-fn source_text(app: &App) -> Text<'_> {
-    let base_style = if app.selected == SelectItem::Source {
-        Style::default().fg(DEFAULT_COLOR)
-    } else {
-        Style::default().fg(DISABLED_COLOR)
-    };
-    let program = app.interpreter.program();
-    let current = app
-        .interpreter
-        .current_position()
-        .filter(|_| app.state != State::Ready);
-    let cur_style = Style::default().fg(APP_COLOR).add_modifier(Modifier::BOLD);
-    let lines: Vec<Line> = program
-        .lines()
-        .enumerate()
-        .skip(app.source_scroll_offset)
-        .map(|(i, (start, line))| {
-            let Some(pos) = current.filter(|pos| pos.line == i) else {
-                return Line::styled(line, base_style);
-            };
-            let bytes = pos.bytes();
-            let range = bytes.start - start..bytes.end - start;
-            Line::from(vec![
-                Span::styled(&line[..range.start], base_style),
-                Span::styled(&line[range.clone()], cur_style),
-                Span::styled(&line[range.end..], base_style),
-            ])
-        })
-        .collect();
-    Text::from(lines)
 }
 
 fn content_width(area: Rect) -> usize {
@@ -361,7 +339,7 @@ fn help_msg_str(app: &App) -> String {
     hints.extend(["↑↓ speed", "r reset", "q quit", "Tab select"]);
     match app.selected {
         SelectItem::Input if app.state == State::Ready => hints.push("e edit input"),
-        SelectItem::Source => hints.push("j/k scroll"),
+
         SelectItem::Speed => hints.push("j/k speed"),
         SelectItem::Start | SelectItem::Pause | SelectItem::Reset | SelectItem::Step => {
             hints.push("Enter select")
@@ -408,19 +386,22 @@ mod tests {
 
     #[test]
     fn highlights_instruction_after_wide_character() {
-        let program = Program::parse("+\r\nあ+後".into()).unwrap();
+        let program = Program::parse("説明\r\nあ+後".into()).unwrap();
         let vm = crate::interpreter::Interpreter::new(program, b"", 1, false).unwrap();
-        let mut app = App::new(vm, false);
-        app.interpreter.step().unwrap();
-        app.state = State::Paused;
+        let app = App::new(vm, false);
         let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
         terminal
-            .draw(|frame| frame.render_widget(Paragraph::new(source_text(&app)), frame.area()))
+            .draw(|frame| {
+                frame.render_widget(
+                    Paragraph::new(source_text(&app, frame.area())),
+                    frame.area(),
+                )
+            })
             .unwrap();
         let buffer = terminal.backend().buffer();
-        assert_eq!(buffer[(2, 1)].symbol(), "+");
-        assert_eq!(buffer[(2, 1)].fg, APP_COLOR);
-        assert_eq!(buffer[(3, 1)].symbol(), "後");
-        assert_eq!(buffer[(3, 1)].fg, DEFAULT_COLOR);
+        assert_eq!(buffer[(6, 1)].symbol(), "+");
+        assert_eq!(buffer[(6, 1)].bg, Color::Yellow);
+        assert_eq!(buffer[(7, 1)].symbol(), "後");
+        assert_eq!(buffer[(7, 1)].fg, Color::DarkGray);
     }
 }

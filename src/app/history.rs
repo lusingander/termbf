@@ -42,7 +42,6 @@ impl History {
         self.events.pop_back()
     }
 
-    #[cfg_attr(not(test), expect(dead_code))]
     pub(super) fn recent(&self) -> impl DoubleEndedIterator<Item = &StepEvent> {
         self.events.iter().rev().take(RECENT_LIMIT).rev()
     }
