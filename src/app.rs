@@ -379,6 +379,43 @@ mod tests {
     }
 
     #[test]
+    fn default_history_keeps_ten_thousand_undos_and_recent_events() {
+        let mut app = test_app("+[]");
+        for _ in 0..10_100 {
+            app.advance(State::AutoPlay);
+        }
+        for _ in 0..10_000 {
+            app.step_back().unwrap();
+        }
+        assert_eq!(app.state, State::Play);
+        assert_eq!(app.step_back(), Err("History limit reached"));
+        assert_eq!(app.interpreter.total_step_count(), 100);
+        assert_eq!(app.history.recent().count(), 64);
+        assert_eq!(app.interpreter.memory(), &[1]);
+    }
+
+    #[test]
+    fn first_output_disappears_and_returns_once_on_replay() {
+        let program = Program::parse(std::fs::read_to_string("bf/termbf.bf").unwrap()).unwrap();
+        let vm = Interpreter::new(program, b"", 8, false).unwrap();
+        let mut app = App::new(vm, Arc::new(RwLock::new(Speed::Normal)), false);
+        for _ in 0..714 {
+            app.advance(State::Play);
+        }
+        let recent = app.history.recent().copied().collect::<Vec<_>>();
+        app.advance(State::Play);
+        assert_eq!(app.interpreter.output(), b"t");
+        let event = app.step_back().unwrap();
+        assert_eq!(app.interpreter.total_step_count(), 714);
+        assert_eq!(app.interpreter.current_ptr(), 6);
+        assert!(app.interpreter.output().is_empty());
+        assert!(app.history.recent().eq(&recent));
+        app.advance(State::Play);
+        assert_eq!(app.history.recent().next_back(), Some(&event));
+        assert_eq!(app.interpreter.output(), b"t");
+    }
+
+    #[test]
     fn sample_displays_current_address_and_output_byte_count() {
         let program = Program::parse(std::fs::read_to_string("bf/termbf.bf").unwrap()).unwrap();
         let vm = Interpreter::new(program, b"", DEFAULT_CELLS, false).unwrap();
@@ -426,8 +463,17 @@ mod tests {
                 app.handle_tick();
             }
             assert_eq!(app.interpreter.output(), "あ".as_bytes());
+            assert_eq!(app.history.recent().count(), 6);
+            app.step_back().unwrap();
+            assert_eq!(app.interpreter.output(), &[0xe3, 0x81]);
+            app.step_back().unwrap();
+            assert_eq!(app.interpreter.unread_input(), &[0x82]);
+            app.advance(State::Play);
+            app.advance(State::Play);
+            assert_eq!(app.interpreter.output(), "あ".as_bytes());
             assert_eq!(app.state, State::Stop);
             app.handle_key_event(KeyEvent::from(KeyCode::Enter));
+            assert_eq!(app.history.recent().next(), None);
             assert_eq!(app.interpreter.unread_input(), "あ".as_bytes());
             assert!(app.interpreter.output().is_empty());
         }
