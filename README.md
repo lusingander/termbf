@@ -23,6 +23,7 @@ Options:
   -s, --source <FILE>  brainf*ck source code file
       --cells <CELLS>  Number of tape cells (1..=16777216) [default: 30000]
       --strict         Stop on cell overflow or underflow instead of wrapping
+      --no-motion      Start with animations disabled
   -h, --help           Print help
   -V, --version        Print version
 
@@ -33,6 +34,8 @@ Moving off the tape or writing more than 16 MiB of output stops execution.
 ## Playback
 
 Press Space to play, pause, or replay a finished program. Right pauses and runs one instruction. Up and Down select 4, 16 (default), 48, or 160 instructions per second. Press `r` to reset, Esc to pause, and `q` or Ctrl+C to quit.
+
+Press `a` to toggle animations, or start with `--no-motion`. The trace and output remain visible with animations off. Reset preserves this setting.
 
 To edit input before playback, press `i` or select Input with Tab and press `e`. Esc applies the text and returns to playback controls.
 

@@ -123,7 +123,7 @@ impl App {
             let speed = self.speed;
             let before_wait = now();
             let mut timeout = running.then(|| clock.timeout(before_wait, speed));
-            let animating = self.motion.iter().next().is_some();
+            let animating = self.motion.active();
             if animating {
                 let frame = clock.frame_timeout(before_wait);
                 timeout = Some(timeout.map_or(frame, |step| step.min(frame)));
@@ -153,7 +153,7 @@ impl App {
                 self.advance(State::Running);
                 redraw |= self.state != State::Running;
             }
-            redraw |= animating && self.motion.iter().next().is_none();
+            redraw |= animating && !self.motion.active();
             if redraw || clock.frame_due(time) || (animating && clock.frame_timeout(time).is_zero())
             {
                 draw(self)?;
@@ -219,6 +219,7 @@ impl App {
             }
             key_code!(KeyCode::End) => self.output.end(),
             key_code!(KeyCode::Right) => self.step_forward(),
+            key_code_char!('a') => self.motion.toggle(),
             key_code_char!('r') => self.reset(),
             key_code!(KeyCode::Tab | KeyCode::BackTab) if self.state == State::Ready => {
                 self.edit_state = if self.edit_state == EditState::InputFocused {

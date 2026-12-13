@@ -340,6 +340,11 @@ fn help(app: &App, output: Rect) -> String {
     if app.state == State::Ready {
         hints.push("i input");
     }
+    hints.push(if app.motion.enabled() {
+        "a FX:on"
+    } else {
+        "a FX:off"
+    });
     if !app.output.following() {
         hints.insert(0, "End tail");
     }

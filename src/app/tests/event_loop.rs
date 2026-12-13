@@ -190,3 +190,28 @@ fn a_final_step_redraws_until_the_glow_fades_then_waits_for_input() {
     assert_eq!(frames[1..], [(State::Done, 1); 3]);
     assert_eq!(app.motion.iter().count(), 0);
 }
+
+#[test]
+fn disabling_motion_cancels_deadlines_and_preserves_steps() {
+    let mut app = test_app("++.");
+    let (waits, _) = script(
+        &mut app,
+        [
+            (0, key(KeyCode::Right)),
+            (1, key(KeyCode::Char('a'))),
+            (0, key(KeyCode::Right)),
+            (0, key(KeyCode::Right)),
+            (0, key(KeyCode::Char('q'))),
+        ],
+    );
+    assert!(waits[1].is_some());
+    assert_eq!(waits[2..], [None; 3]);
+    assert_eq!(app.interpreter.output(), &[2]);
+    assert!(screen(&app, 80, 24).contains("FX:off"));
+    app.reset();
+    assert!(!app.motion.enabled());
+    press(&mut app, KeyCode::Char('i'));
+    press(&mut app, KeyCode::Char('a'));
+    assert_eq!(app.input_input.value(), "a");
+    assert!(!app.motion.enabled());
+}

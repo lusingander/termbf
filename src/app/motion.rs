@@ -19,9 +19,23 @@ impl Pulse {
 #[derive(Default)]
 pub struct Motion {
     pulses: Vec<Pulse>,
+    disabled: bool,
 }
 
 impl Motion {
+    pub fn enabled(&self) -> bool {
+        !self.disabled
+    }
+
+    pub fn toggle(&mut self) {
+        self.clear();
+        self.disabled = !self.disabled;
+    }
+
+    pub fn active(&self) -> bool {
+        !self.pulses.is_empty()
+    }
+
     pub fn iter(&self) -> impl Iterator<Item = &Pulse> {
         self.pulses.iter()
     }
@@ -38,6 +52,9 @@ impl Motion {
     }
 
     pub fn start(&mut self, event: StepEvent, shifted: bool, rate: u64) {
+        if self.disabled {
+            return;
+        }
         let ms = match event.change {
             Change::Move => 115.min(1000 / rate),
             Change::Write { .. } => 180,
