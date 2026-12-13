@@ -843,3 +843,51 @@ fn view_shortcuts_are_literal_input_while_editing() {
     assert_eq!(app.value_format, ValueFormat::Hex);
     assert!(!app.focus && app.help_scroll.is_none());
 }
+
+#[test]
+fn bits_and_tape_agree_at_step_579_in_both_layouts() {
+    let program = Program::parse(include_str!("../../bf/termbf.bf").into()).unwrap();
+    let mut app = App::new(
+        Interpreter::new(program, b"", DEFAULT_CELLS, false).unwrap(),
+        false,
+    );
+    for _ in 0..579 {
+        press(&mut app, KeyCode::Right);
+    }
+    app.motion.elapse(Duration::from_secs(1));
+    assert_eq!(app.interpreter.current_ptr(), 2);
+    assert_eq!(app.interpreter.memory()[2], 0x27);
+    let history = app.recent().copied().collect::<Vec<_>>();
+    for (width, height, top, expected) in [
+        (60, 18, 6, " ▀▄█"),
+        (80, 24, 5, "  █  ███"),
+        (120, 40, 13, "  █  ███"),
+    ] {
+        app.resize(Size::new(width, height));
+        let trace = screen(&app, width, height);
+        press(&mut app, KeyCode::Char('m'));
+        let x = app.tape_window(width).center(2).unwrap();
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        for label in ["27", " 39", "'"] {
+            terminal.draw(|f| ui::render(f, &app)).unwrap();
+            let buf = terminal.backend().buffer();
+            let tape = (0..height)
+                .find(|&y| buf[(x, y)].bg == ratatui::style::Color::Yellow)
+                .unwrap();
+            let column: String = (top..top + expected.chars().count() as u16)
+                .map(|y| buf[(x, y)].symbol())
+                .collect();
+            assert_eq!(column, expected);
+            let left = x - label.len() as u16 / 2;
+            let actual: String = (left..left + label.len() as u16)
+                .map(|col| buf[(col, tape + 1)].symbol())
+                .collect();
+            assert_eq!(actual, label);
+            assert!(screen(&app, width, height).contains("@02  0x27"));
+            press(&mut app, KeyCode::Char('v'));
+        }
+        press(&mut app, KeyCode::Char('m'));
+        assert_eq!(screen(&app, width, height), trace);
+        assert!(app.recent().eq(&history));
+    }
+}

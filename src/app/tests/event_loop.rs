@@ -331,3 +331,40 @@ fn left_pauses_and_undoes_one_step_even_when_another_is_due() {
     );
     assert_eq!(frames.last(), Some(&(State::Paused, 1)));
 }
+
+#[test]
+fn view_changes_preserve_playback_deadlines_and_survive_reset() {
+    for (speed, interval) in [(KeyCode::Down, 250_000), (KeyCode::Up, 6_250)] {
+        let mut app = test_app(",.[-]");
+        app.interpreter.set_input(b"A");
+        press(&mut app, speed);
+        press(&mut app, speed);
+        let (_, frames) = script(
+            &mut app,
+            [
+                (0, key(KeyCode::Char(' '))),
+                (interval, key(KeyCode::Char('m'))),
+                (interval, key(KeyCode::Char('v'))),
+                (interval / 2, key(KeyCode::Char('f'))),
+                (interval / 2, key(KeyCode::Esc)),
+                (0, key(KeyCode::Char('q'))),
+            ],
+        );
+        assert_eq!(
+            &frames[2..],
+            &[
+                (State::Running, 1),
+                (State::Running, 2),
+                (State::Running, 2),
+                (State::Running, 3)
+            ]
+        );
+        assert_eq!(app.interpreter.input_pos(), 1);
+        assert_eq!(app.interpreter.output(), b"A");
+        assert_eq!(app.recent().count(), 3);
+        assert!(!app.focus);
+        press(&mut app, KeyCode::Char('r'));
+        assert_eq!(app.view, View::Bits);
+        assert_eq!(app.value_format, ValueFormat::Decimal);
+    }
+}
