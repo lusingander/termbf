@@ -30,20 +30,7 @@ pub fn render(f: &mut Frame, app: &App) {
     ];
     let chunks = Layout::vertical(constraints).split(f.area());
 
-    if let State::Error(error) = app.state {
-        f.render_widget(
-            Paragraph::new(format!("ERROR {error}")).style(Style::new().fg(Color::Red)),
-            chunks[0],
-        );
-    } else {
-        let label = format!(
-            "termbf   {}   {} steps   {}/s",
-            format!("{:?}", app.state).to_uppercase(),
-            app.interpreter.total_step_count(),
-            app.speed.rate()
-        );
-        f.render_widget(build_header(&label), chunks[0]);
-    }
+    f.render_widget(build_header(app), chunks[0]);
     render_outputs(f, chunks[1], app);
     render_controls(f, chunks[2], app);
     render_help(f, chunks[3], app);
@@ -258,12 +245,22 @@ fn byte_text(bytes: &[u8], width: usize, tail: bool) -> String {
     text
 }
 
-fn build_header(label: &str) -> Paragraph<'_> {
-    Paragraph::new(label).centered().block(
-        Block::default()
-            .borders(Borders::NONE)
-            .style(Style::default().fg(APP_COLOR).add_modifier(Modifier::BOLD)),
-    )
+fn build_header(app: &App) -> Paragraph<'static> {
+    let status = match app.state {
+        State::Ready => "READY",
+        State::Running => "RUNNING",
+        State::Paused => "PAUSED",
+        State::Done => "DONE",
+        State::Error(error) => {
+            return Paragraph::new(format!("ERROR {error}   {}/s", app.speed.rate()))
+                .style(Style::new().fg(Color::Red));
+        }
+    };
+    let steps = app.interpreter.total_step_count();
+    let speed = app.speed.rate();
+    Paragraph::new(format!("termbf   {status}   {steps} steps   {speed}/s"))
+        .centered()
+        .style(Style::new().fg(APP_COLOR).add_modifier(Modifier::BOLD))
 }
 
 fn build_textarea<'a, T>(

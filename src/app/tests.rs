@@ -37,6 +37,7 @@ fn right_pauses_and_steps_once_then_space_replays_from_done() {
     press(&mut app, KeyCode::Right);
     assert_eq!(app.state, State::Done);
     assert_eq!(app.interpreter.output(), &[1]);
+    assert!(screen(&app, 80, 24).contains("DONE   2 steps   16/s"));
     press(&mut app, KeyCode::Right);
     assert_eq!(app.history.recent().count(), 2);
     press(&mut app, KeyCode::Char(' '));
@@ -246,9 +247,12 @@ fn manual_and_auto_errors_stop_at_the_same_instruction_until_reset() {
         }
         assert!(matches!(app.state, State::Error(_)));
         assert_eq!(app.selected, SelectItem::Reset);
+        press(&mut app, KeyCode::Right);
+        press(&mut app, KeyCode::Char(' '));
+        press(&mut app, KeyCode::Up);
         assert_eq!(app.interpreter.total_step_count(), 1);
         assert_eq!(app.interpreter.memory(), &[1]);
-        assert!(screen(&app, 80, 24).contains("ERROR 2:2: past right end of tape"));
+        assert!(screen(&app, 80, 24).contains("ERROR 2:2: past right end of tape   48/s"));
         app.handle_key_event(enter);
         assert_eq!(app.state, State::Ready);
         assert_eq!(app.interpreter.memory(), &[0]);
