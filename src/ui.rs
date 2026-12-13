@@ -30,23 +30,24 @@ pub fn render(f: &mut Frame, app: &App) {
     ];
     let chunks = Layout::vertical(constraints).split(f.area());
 
-    if let Some(error) = &app.error {
+    if let State::Error(error) = app.state {
         f.render_widget(
             Paragraph::new(format!("ERROR {error}")).style(Style::new().fg(Color::Red)),
             chunks[0],
         );
     } else {
-        render_header(f, chunks[0]);
+        let label = format!(
+            "termbf   {:?}   {} steps",
+            app.state,
+            app.interpreter.total_step_count()
+        )
+        .to_uppercase();
+        f.render_widget(build_header(&label), chunks[0]);
     }
     render_outputs(f, chunks[1], app);
     render_controls(f, chunks[2], app);
     render_help(f, chunks[3], app);
     render_debug_info(f, chunks[4], app);
-}
-
-fn render_header(f: &mut Frame, area: Rect) {
-    let header = build_header("termbf");
-    f.render_widget(header, area);
 }
 
 fn render_outputs(f: &mut Frame, area: Rect, app: &App) {
@@ -74,22 +75,22 @@ fn render_outputs(f: &mut Frame, area: Rect, app: &App) {
 fn render_controls(f: &mut Frame, area: Rect, app: &App) {
     use Constraint::*;
     let (reset_area, start_area, pause_area, step_area, speed_area) = match app.state {
-        State::Default => {
+        State::Ready => {
             let constraints = vec![Min(0), Length(9), Length(8), Length(18), Min(0)];
             let cs = Layout::horizontal(constraints).split(area);
             (None, Some(cs[1]), None, Some(cs[2]), Some(cs[3]))
         }
-        State::Stop => {
+        State::Done | State::Error(_) => {
             let constraints = vec![Min(0), Length(9), Min(0)];
             let cs = Layout::horizontal(constraints).split(area);
             (Some(cs[1]), None, None, None, None)
         }
-        State::Play => {
+        State::Paused => {
             let constraints = vec![Min(0), Length(9), Length(9), Length(8), Length(18), Min(0)];
             let cs = Layout::horizontal(constraints).split(area);
             (Some(cs[1]), Some(cs[2]), None, Some(cs[3]), Some(cs[4]))
         }
-        State::AutoPlay => {
+        State::Running => {
             let constraints = vec![Min(0), Length(9), Length(9), Length(8), Length(18), Min(0)];
             let cs = Layout::horizontal(constraints).split(area);
             (Some(cs[1]), None, Some(cs[2]), Some(cs[3]), Some(cs[4]))
@@ -144,7 +145,7 @@ fn source_text(app: &App) -> Text<'_> {
     let current = app
         .interpreter
         .current_position()
-        .filter(|_| app.state != State::Default);
+        .filter(|_| app.state != State::Ready);
     let cur_style = Style::default().fg(APP_COLOR).add_modifier(Modifier::BOLD);
     let lines: Vec<Line> = program
         .lines()
@@ -341,21 +342,10 @@ fn get_style_base(
     selected_color: Color,
     not_selected_color: Color,
 ) -> Style {
-    match app.state {
-        State::Default | State::Stop => {
-            if app.selected == item {
-                Style::default().fg(selected_color)
-            } else {
-                Style::default().fg(not_selected_color)
-            }
-        }
-        State::Play | State::AutoPlay => {
-            if app.selected == item {
-                Style::default().fg(selected_color)
-            } else {
-                Style::default().fg(not_selected_color)
-            }
-        }
+    if app.selected == item {
+        Style::default().fg(selected_color)
+    } else {
+        Style::default().fg(not_selected_color)
     }
 }
 
@@ -371,58 +361,26 @@ fn build_help(app: &App) -> Paragraph<'_> {
 }
 
 fn help_msg_str(app: &App) -> String {
-    let mut helps = vec!["<Esc> quit app", "<C-n/C-p> next/prev"];
-
-    match app.selected {
-        SelectItem::Source => {
-            helps.push("<j/k> scroll");
-        }
-        SelectItem::Input => {
-            if app.edit_state == EditState::EditInput {
-                helps.clear();
-                helps.push("<Esc> exit editing");
-            } else if app.state == State::Default {
-                helps.push("<e> enter editing");
-            }
-        }
-        SelectItem::Memory => {}
-        SelectItem::Output => {}
-        SelectItem::Reset => {
-            if let State::Stop | State::Play | State::AutoPlay = app.state {
-                helps.push("<Enter> reset");
-            }
-        }
-        SelectItem::Start => {
-            if let State::Default | State::Play = app.state {
-                helps.push("<Enter> start");
-            }
-        }
-        SelectItem::Pause => {
-            if let State::AutoPlay = app.state {
-                helps.push("<Enter> pause");
-            }
-        }
-        SelectItem::Step => {
-            if let State::Default | State::Play | State::AutoPlay = app.state {
-                helps.push("<Enter> step");
-            }
-        }
-        SelectItem::Speed => {
-            helps.push("<j/k> select");
-        }
+    if app.edit_state == EditState::EditInput {
+        return "Esc apply input   Ctrl+C quit".into();
+    }
+    let mut hints = match app.state {
+        State::Running => vec!["Space/Esc pause", "→ step"],
+        State::Ready | State::Paused => vec!["Space play", "→ step"],
+        State::Done if app.interpreter.total_step_count() > 0 => vec!["Space replay"],
+        State::Done | State::Error(_) => vec![],
     };
-
-    match app.state {
-        State::Default | State::Play if app.edit_state == EditState::None => {
-            helps.push("<Space> start");
-        }
-        State::AutoPlay => {
-            helps.push("<Space> pause");
+    hints.extend(["r reset", "q quit", "Tab select"]);
+    match app.selected {
+        SelectItem::Input if app.state == State::Ready => hints.push("e edit input"),
+        SelectItem::Source => hints.push("j/k scroll"),
+        SelectItem::Speed => hints.push("j/k speed"),
+        SelectItem::Start | SelectItem::Pause | SelectItem::Reset | SelectItem::Step => {
+            hints.push("Enter select")
         }
         _ => {}
     }
-
-    helps.join(", ")
+    hints.join("  ")
 }
 
 fn build_debug_info(app: &App) -> Paragraph<'_> {
@@ -467,7 +425,7 @@ mod tests {
         let vm = crate::interpreter::Interpreter::new(program, b"", 1, false).unwrap();
         let mut app = App::new(vm, Arc::new(RwLock::new(Speed::Normal)), false);
         app.interpreter.step().unwrap();
-        app.state = State::Play;
+        app.state = State::Paused;
         let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
         terminal
             .draw(|frame| frame.render_widget(Paragraph::new(source_text(&app)), frame.area()))

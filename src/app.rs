@@ -11,7 +11,7 @@ use laurier::{key_code, key_code_char};
 use ratatui::{
     Terminal,
     backend::Backend,
-    crossterm::event::{Event, KeyCode, KeyEvent},
+    crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind},
 };
 use tui_input::{Input, backend::crossterm::EventHandler};
 
@@ -21,12 +21,23 @@ use crate::{
     ui,
 };
 
-#[zero_indexed_enum]
-enum State {
-    Default,
-    Stop,
-    Play,
-    AutoPlay,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum State {
+    Ready,
+    Running,
+    Paused,
+    Done,
+    Error(RuntimeError),
+}
+
+impl State {
+    fn initial(interpreter: &Interpreter) -> Self {
+        if interpreter.end() {
+            Self::Done
+        } else {
+            Self::Ready
+        }
+    }
 }
 
 #[zero_indexed_enum]
@@ -62,10 +73,10 @@ impl SelectItem {
     fn not_allowed_items(state: State) -> &'static [SelectItem] {
         use SelectItem::*;
         match state {
-            State::Default => &[Reset, Pause],
-            State::Stop => &[Start, Pause, Step, Speed],
-            State::Play => &[Pause],
-            State::AutoPlay => &[Start],
+            State::Ready => &[Reset, Pause],
+            State::Done | State::Error(_) => &[Start, Pause, Step, Speed],
+            State::Paused => &[Pause],
+            State::Running => &[Start],
         }
     }
 }
@@ -97,7 +108,6 @@ pub struct App {
     pub selected: SelectItem,
     pub source_scroll_offset: usize,
     pub input_input: Input,
-    pub error: Option<RuntimeError>,
     pub interpreter: Interpreter,
     history: History,
     pub speed: Arc<RwLock<Speed>>,
@@ -110,12 +120,11 @@ impl App {
         let input_input = Input::default();
 
         App {
-            state: State::Default,
+            state: State::initial(&interpreter),
             edit_state: EditState::None,
             selected: SelectItem::Source,
             source_scroll_offset: 0,
             input_input,
-            error: None,
             interpreter,
             history: History::default(),
             speed,
@@ -150,6 +159,9 @@ impl App {
     fn handle_key_event(&mut self, key: KeyEvent) {
         use ratatui as ratatui_crossterm;
 
+        if key.kind == KeyEventKind::Release {
+            return;
+        }
         if self.edit_state == EditState::EditInput {
             match key {
                 key_code_char!('c', Ctrl) => {
@@ -169,9 +181,11 @@ impl App {
         }
 
         match key {
-            key_code!(KeyCode::Esc) | key_code_char!('c', Ctrl) => {
-                self.quit = true;
-            }
+            key_code_char!('q') | key_code_char!('c', Ctrl) => self.quit = true,
+            key_code!(KeyCode::Esc) => self.pause(),
+            key_code_char!(' ') => self.toggle_playback(),
+            key_code!(KeyCode::Right) => self.step_forward(),
+            key_code_char!('r') => self.reset(),
             key_code_char!('n', Ctrl) | key_code!(KeyCode::Tab) => {
                 self.selected = self.selected.next_in_state(self.state);
             }
@@ -204,60 +218,69 @@ impl App {
                 _ => {}
             },
             key_code_char!('e') => {
-                if let (State::Default, SelectItem::Input) = (self.state, self.selected) {
+                if let (State::Ready, SelectItem::Input) = (self.state, self.selected) {
                     self.edit_state = EditState::EditInput;
                 }
             }
             key_code!(KeyCode::Enter) => match self.selected {
-                SelectItem::Reset => {
-                    self.state = State::Default;
-                    self.selected = SelectItem::Start;
-                    self.reset_interpreter();
-                }
-                SelectItem::Start => {
-                    if !self.interpreter.end() {
-                        self.state = State::AutoPlay;
-                        self.selected = SelectItem::Pause;
-                    }
-                }
-                SelectItem::Pause => {
-                    if !self.interpreter.end() {
-                        self.state = State::Play;
-                        self.selected = SelectItem::Start;
-                    }
-                }
-                SelectItem::Step => self.advance(State::Play),
+                SelectItem::Reset => self.reset(),
+                SelectItem::Start | SelectItem::Pause => self.toggle_playback(),
+                SelectItem::Step => self.step_forward(),
                 _ => {}
             },
-            key_code_char!(' ') => {
-                match self.state {
-                    State::Default | State::Play => {
-                        self.state = State::AutoPlay;
-                    }
-                    State::AutoPlay => {
-                        self.state = State::Play;
-                    }
-                    _ => {}
-                }
-                match self.selected {
-                    SelectItem::Start => {
-                        self.selected = SelectItem::Pause;
-                    }
-                    SelectItem::Pause => {
-                        self.selected = SelectItem::Start;
-                    }
-                    _ => {}
-                }
-            }
             _ => {}
         }
+    }
+
+    fn pause(&mut self) {
+        if self.state == State::Running {
+            self.state = State::Paused;
+            if self.selected == SelectItem::Pause {
+                self.selected = SelectItem::Start;
+            }
+        }
+    }
+
+    fn toggle_playback(&mut self) {
+        match self.state {
+            State::Running => return self.pause(),
+            State::Error(_) => return,
+            State::Done => {
+                if self.interpreter.total_step_count() == 0 {
+                    return;
+                }
+                self.reset();
+            }
+            State::Ready | State::Paused => {}
+        }
+        self.state = State::Running;
+        if self.selected == SelectItem::Start {
+            self.selected = SelectItem::Pause;
+        }
+    }
+
+    fn step_forward(&mut self) {
+        if matches!(self.state, State::Done | State::Error(_)) {
+            return;
+        }
+        self.pause();
+        self.advance(State::Paused);
+    }
+
+    fn reset(&mut self) {
+        self.reset_interpreter();
+        self.selected = if self.state == State::Done {
+            SelectItem::Reset
+        } else {
+            SelectItem::Start
+        };
     }
 
     fn handle_resize(&mut self, _w: u16, _h: u16) {}
 
     fn handle_tick(&mut self) {
-        if self.state == State::AutoPlay {
-            self.advance(State::AutoPlay);
+        if self.state == State::Running {
+            self.advance(State::Running);
         }
     }
 
@@ -270,10 +293,14 @@ impl App {
                     return;
                 }
             }
-            Err(err) => self.error = Some(err),
+            Err(err) => {
+                self.state = State::Error(err);
+                self.selected = SelectItem::Reset;
+                return;
+            }
             Ok(None) => {}
         }
-        self.state = State::Stop;
+        self.state = State::Done;
         self.selected = SelectItem::Reset;
     }
 
@@ -287,11 +314,10 @@ impl App {
             }
         })?;
         self.interpreter.undo(event);
-        self.error = None;
         self.state = if self.interpreter.total_step_count() == 0 {
-            State::Default
+            State::Ready
         } else {
-            State::Play
+            State::Paused
         };
         if matches!(self.selected, SelectItem::Reset | SelectItem::Pause) {
             self.selected = SelectItem::Step;
@@ -301,8 +327,8 @@ impl App {
 
     fn reset_interpreter(&mut self) {
         self.history.reset();
-        self.error = None;
         self.interpreter.reset();
+        self.state = State::initial(&self.interpreter);
     }
 }
 
@@ -330,25 +356,84 @@ mod tests {
         App::new(vm, Arc::new(RwLock::new(Speed::Normal)), false)
     }
 
+    fn press(app: &mut App, key: KeyCode) {
+        app.handle_key_event(KeyEvent::from(key));
+    }
+
+    #[test]
+    fn right_pauses_and_steps_once_then_space_replays_from_done() {
+        let mut app = test_app("+.");
+        press(&mut app, KeyCode::Char(' '));
+        press(&mut app, KeyCode::Right);
+        assert_eq!(app.state, State::Paused);
+        assert_eq!(app.interpreter.total_step_count(), 1);
+        press(&mut app, KeyCode::Right);
+        assert_eq!(app.state, State::Done);
+        assert_eq!(app.interpreter.output(), &[1]);
+        press(&mut app, KeyCode::Right);
+        assert_eq!(app.history.recent().count(), 2);
+        press(&mut app, KeyCode::Char(' '));
+        assert_eq!(app.state, State::Running);
+        assert!(app.interpreter.output().is_empty());
+        assert_eq!(app.history.recent().count(), 0);
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(app.state, State::Paused);
+        assert!(!app.quit);
+        press(&mut app, KeyCode::Char('r'));
+        assert_eq!(app.state, State::Ready);
+        press(&mut app, KeyCode::Char('q'));
+        assert!(app.quit);
+    }
+
+    #[test]
+    fn empty_program_stays_done() {
+        let mut app = test_app("コメント");
+        assert_eq!(app.state, State::Done);
+        for key in [KeyCode::Char(' '), KeyCode::Right, KeyCode::Char('r')] {
+            press(&mut app, key);
+            assert_eq!(app.state, State::Done);
+            assert_eq!(app.interpreter.total_step_count(), 0);
+        }
+    }
+
+    #[test]
+    fn editing_does_not_trigger_playback_shortcuts() {
+        let mut app = test_app(",.");
+        for key in [
+            KeyCode::Tab,
+            KeyCode::Char('e'),
+            KeyCode::Char('q'),
+            KeyCode::Char(' '),
+            KeyCode::Char('r'),
+            KeyCode::Right,
+            KeyCode::Esc,
+        ] {
+            press(&mut app, key);
+        }
+        assert_eq!(app.interpreter.unread_input(), b"q r");
+        assert_eq!(app.state, State::Ready);
+        assert!(!app.quit);
+    }
+
     #[test]
     fn history_stops_at_the_boundary_and_only_replays_removed_steps() {
         let mut app = test_app("+++.");
         app.history = History::new(2);
         for _ in 0..4 {
-            app.advance(State::Play);
+            app.advance(State::Paused);
         }
-        assert_eq!(app.state, State::Stop);
-        app.advance(State::Play);
+        assert_eq!(app.state, State::Done);
+        app.advance(State::Paused);
         let output = app.step_back().unwrap();
         assert!(app.interpreter.output().is_empty());
-        assert_eq!(app.state, State::Play);
+        assert_eq!(app.state, State::Paused);
         let write = app.step_back().unwrap();
         assert_eq!(app.step_back(), Err("History limit reached"));
         assert_eq!(app.interpreter.total_step_count(), 2);
         assert_eq!(app.interpreter.memory(), &[2]);
         assert_eq!(app.history.recent().count(), 2);
         for event in [write, output] {
-            app.advance(State::Play);
+            app.advance(State::Paused);
             assert_eq!(app.history.recent().next_back(), Some(&event));
         }
         assert_eq!(app.history.recent().count(), 4);
@@ -361,33 +446,31 @@ mod tests {
     #[test]
     fn undo_after_an_error_only_reverts_the_last_success() {
         let mut app = test_app("+>");
-        app.advance(State::AutoPlay);
+        app.advance(State::Running);
         app.handle_tick();
-        assert!(app.error.is_some());
+        assert!(matches!(app.state, State::Error(_)));
         assert_eq!(app.history.recent().count(), 1);
         assert_eq!(app.step_back().unwrap().pc_before, 0);
-        assert!(app.error.is_none());
-        assert_eq!(app.state, State::Default);
+        assert_eq!(app.state, State::Ready);
         assert_eq!(app.interpreter.memory(), &[0]);
         assert_eq!(app.step_back(), Err("At start of program"));
 
         let mut app = test_app("<");
-        app.advance(State::Play);
+        app.advance(State::Paused);
         assert_eq!(app.step_back(), Err("At start of program"));
-        assert!(app.error.is_some());
-        assert_eq!(app.state, State::Stop);
+        assert!(matches!(app.state, State::Error(_)));
     }
 
     #[test]
     fn default_history_keeps_ten_thousand_undos_and_recent_events() {
         let mut app = test_app("+[]");
         for _ in 0..10_100 {
-            app.advance(State::AutoPlay);
+            app.advance(State::Running);
         }
         for _ in 0..10_000 {
             app.step_back().unwrap();
         }
-        assert_eq!(app.state, State::Play);
+        assert_eq!(app.state, State::Paused);
         assert_eq!(app.step_back(), Err("History limit reached"));
         assert_eq!(app.interpreter.total_step_count(), 100);
         assert_eq!(app.history.recent().count(), 64);
@@ -400,17 +483,17 @@ mod tests {
         let vm = Interpreter::new(program, b"", 8, false).unwrap();
         let mut app = App::new(vm, Arc::new(RwLock::new(Speed::Normal)), false);
         for _ in 0..714 {
-            app.advance(State::Play);
+            app.advance(State::Paused);
         }
         let recent = app.history.recent().copied().collect::<Vec<_>>();
-        app.advance(State::Play);
+        app.advance(State::Paused);
         assert_eq!(app.interpreter.output(), b"t");
         let event = app.step_back().unwrap();
         assert_eq!(app.interpreter.total_step_count(), 714);
         assert_eq!(app.interpreter.current_ptr(), 6);
         assert!(app.interpreter.output().is_empty());
         assert!(app.history.recent().eq(&recent));
-        app.advance(State::Play);
+        app.advance(State::Paused);
         assert_eq!(app.history.recent().next_back(), Some(&event));
         assert_eq!(app.interpreter.output(), b"t");
     }
@@ -426,7 +509,7 @@ mod tests {
             (959, 6, "termbf - Terminal Brainf*ck visualizer"),
         ] {
             for _ in app.interpreter.total_step_count()..step {
-                app.advance(State::Play);
+                app.advance(State::Paused);
             }
             for (width, height) in [(80, 24), (120, 40)] {
                 let view = screen(&app, width, height);
@@ -435,8 +518,7 @@ mod tests {
                 assert!(view.contains(&format!("│ {output} ")));
             }
         }
-        assert_eq!(app.state, State::Stop);
-        assert!(app.error.is_none());
+        assert_eq!(app.state, State::Done);
     }
 
     #[test]
@@ -468,10 +550,10 @@ mod tests {
             assert_eq!(app.interpreter.output(), &[0xe3, 0x81]);
             app.step_back().unwrap();
             assert_eq!(app.interpreter.unread_input(), &[0x82]);
-            app.advance(State::Play);
-            app.advance(State::Play);
+            app.advance(State::Paused);
+            app.advance(State::Paused);
             assert_eq!(app.interpreter.output(), "あ".as_bytes());
-            assert_eq!(app.state, State::Stop);
+            assert_eq!(app.state, State::Done);
             app.handle_key_event(KeyEvent::from(KeyCode::Enter));
             assert_eq!(app.history.recent().next(), None);
             assert_eq!(app.interpreter.unread_input(), "あ".as_bytes());
@@ -496,17 +578,13 @@ mod tests {
                 app.handle_key_event(enter);
             }
             app.handle_tick();
-            assert_eq!(
-                app.error.as_ref().unwrap().to_string(),
-                "2:2: past right end of tape"
-            );
-            assert_eq!(app.state, State::Stop);
+            assert!(matches!(app.state, State::Error(_)));
             assert_eq!(app.selected, SelectItem::Reset);
             assert_eq!(app.interpreter.total_step_count(), 1);
             assert_eq!(app.interpreter.memory(), &[1]);
             assert!(screen(&app, 80, 24).contains("ERROR 2:2: past right end of tape"));
             app.handle_key_event(enter);
-            assert!(app.error.is_none());
+            assert_eq!(app.state, State::Ready);
             assert_eq!(app.interpreter.memory(), &[0]);
             assert_eq!(app.interpreter.total_step_count(), 0);
         }

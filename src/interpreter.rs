@@ -4,7 +4,7 @@ pub const DEFAULT_CELLS: usize = 30_000;
 const MAX_OUTPUT: usize = 16 * 1024 * 1024;
 const MAX_CELLS: usize = 16 * 1024 * 1024;
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RuntimeError {
     pub position: Position,
     pub message: &'static str,

@@ -30,6 +30,12 @@ Input is UTF-8. Each comma reads one byte (zero at EOF). Each dot writes one byt
 Moving off the tape or writing more than 16 MiB of output stops execution.
 ```
 
+## Playback
+
+Press Space to play, pause, or replay a finished program. Right pauses and runs one instruction. Press `r` to reset, Esc to pause, and `q` or Ctrl+C to quit.
+
+To edit input before playback, select Input with Tab and press `e`. Esc applies the text and returns to playback controls.
+
 ## Brainf\*ck interpreter specification
 
 - Each `,` reads one byte of UTF-8 input. At EOF it writes zero without advancing the input position.
