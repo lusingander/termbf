@@ -51,10 +51,11 @@ fn input_preempts_due_loop_steps_and_paused_time_is_not_replayed() {
         ],
     );
     let period = Some(Duration::from_micros(62_500));
+    let frame = Some(Duration::from_secs(1) / 30);
     assert_eq!(
         waits,
         [
-            None, period, period, period, period, None, None, period, None
+            None, period, frame, frame, frame, frame, None, period, frame
         ]
     );
     assert_eq!(
@@ -90,7 +91,7 @@ fn speed_changes_rebase_time_and_completion_bypasses_the_frame_limit() {
         ],
     );
     assert_eq!(waits[3..7], [Some(Duration::from_micros(6250)); 4]);
-    assert_eq!(waits.last(), Some(&None));
+    assert_eq!(waits.last(), Some(&Some(Duration::from_secs(1) / 30)));
     assert_eq!(frames.len(), 5);
     assert_eq!(frames.last(), Some(&(State::Done, 4)));
     assert_eq!(app.interpreter.output(), &[3]);
@@ -170,4 +171,22 @@ fn tiny_terminal_blocks_playback_until_explicit_resume() {
     assert_eq!(&waits[5..8], &[None; 3]);
     assert_eq!(app.state, State::Running);
     assert_eq!(app.interpreter.total_step_count(), 1);
+}
+
+#[test]
+fn a_final_step_redraws_until_the_glow_fades_then_waits_for_input() {
+    let mut app = test_app("+");
+    let (waits, frames) = script(
+        &mut app,
+        [
+            (0, key(KeyCode::Right)),
+            (34_000, None),
+            (150_000, None),
+            (0, key(KeyCode::Char('q'))),
+        ],
+    );
+    let frame = Some(Duration::from_secs(1) / 30);
+    assert_eq!(waits, [None, frame, frame, None]);
+    assert_eq!(frames[1..], [(State::Done, 1); 3]);
+    assert_eq!(app.motion.iter().count(), 0);
 }

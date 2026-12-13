@@ -1,4 +1,5 @@
 mod banner;
+mod glow;
 mod output;
 mod source;
 mod trace;
@@ -121,6 +122,7 @@ pub fn render(f: &mut Frame, app: &App) {
     band(f, parts.trace_title, "TRACE", "+ add  - sub  ↶ loop  . out");
     trace::render(f.buffer_mut(), parts.trace, memory.window, app);
     f.render_widget(memory, parts.tape);
+    glow::tape(f.buffer_mut(), &parts, app);
     render_detail(f, parts.detail, app);
     if parts.input.height > 0 {
         render_input(f, parts.input, app);

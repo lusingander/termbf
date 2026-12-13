@@ -486,6 +486,7 @@ fn trace_prioritizes_recent_bytes_and_restores_the_previous_frame() {
     assert_eq!(skipped[(40, 15)].symbol(), "↷");
     app.advance(State::Paused);
     app.advance(State::Paused);
+    app.motion.elapse(Duration::from_secs(1));
     let output = frame(&app);
     assert_eq!(output[(40, 15)].symbol(), "␣");
     assert_eq!(output[(41, 15)].symbol(), "␣");

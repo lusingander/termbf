@@ -1,4 +1,5 @@
 mod history;
+mod motion;
 
 use std::{
     io,
@@ -58,6 +59,7 @@ pub struct App {
     pub interpreter: Interpreter,
     pub output: ui::OutputView,
     history: History,
+    pub motion: motion::Motion,
     pub speed: Speed,
     pub debug: bool,
     size: Size,
@@ -82,6 +84,7 @@ impl App {
             interpreter,
             output: ui::OutputView::new(),
             history: History::default(),
+            motion: motion::Motion::default(),
             speed: Speed::default(),
             debug,
             tape_base: 0,
@@ -111,14 +114,25 @@ impl App {
         mut wait: impl FnMut(Option<Duration>) -> io::Result<Option<Event>>,
         mut draw: impl FnMut(&Self) -> io::Result<()>,
     ) -> io::Result<()> {
-        let mut clock = Clock::new(now(), 30);
+        let mut last = now();
+        let mut clock = Clock::new(last, 30);
         draw(self)?;
         clock.drawn(now());
         loop {
             let running = self.state == State::Running;
             let speed = self.speed;
-            let timeout = running.then(|| clock.timeout(now(), speed));
-            let mut redraw = match wait(timeout)? {
+            let before_wait = now();
+            let mut timeout = running.then(|| clock.timeout(before_wait, speed));
+            let animating = self.motion.iter().next().is_some();
+            if animating {
+                let frame = clock.frame_timeout(before_wait);
+                timeout = Some(timeout.map_or(frame, |step| step.min(frame)));
+            }
+            let event = wait(timeout)?;
+            let time = now();
+            self.motion.elapse(time.duration_since(last));
+            last = time;
+            let mut redraw = match event {
                 Some(Event::Key(key)) if key.kind != KeyEventKind::Release => {
                     self.handle_key_event(key);
                     if self.quit {
@@ -132,7 +146,6 @@ impl App {
                 }
                 _ => false,
             };
-            let time = now();
             if running != (self.state == State::Running) || speed != self.speed {
                 clock.restart(time);
             }
@@ -140,7 +153,9 @@ impl App {
                 self.advance(State::Running);
                 redraw |= self.state != State::Running;
             }
-            if redraw || clock.frame_due(time) {
+            redraw |= animating && self.motion.iter().next().is_none();
+            if redraw || clock.frame_due(time) || (animating && clock.frame_timeout(time).is_zero())
+            {
                 draw(self)?;
                 clock.drawn(time);
             }
@@ -157,6 +172,7 @@ impl App {
     }
 
     fn resize(&mut self, size: Size) {
+        self.motion.clear();
         self.size = size;
         if ui::too_small(size) {
             self.pause();
@@ -257,6 +273,7 @@ impl App {
     fn advance(&mut self, active: State) {
         match self.interpreter.step() {
             Ok(Some(event)) => {
+                let base = self.tape_base;
                 if event.ptr_before != event.ptr_after {
                     self.tape_base = self.tape_window(self.size.width).base;
                 }
@@ -264,6 +281,12 @@ impl App {
                     self.output
                         .update(self.interpreter.output(), self.size.width);
                 }
+                let rate = if active == State::Running {
+                    self.speed.rate()
+                } else {
+                    4
+                };
+                self.motion.start(event, base != self.tape_base, rate);
                 self.history.record(event);
                 if !self.interpreter.end() {
                     self.state = active;
@@ -271,6 +294,7 @@ impl App {
                 }
             }
             Err(err) => {
+                self.motion.clear();
                 self.state = State::Error(err);
                 return;
             }
@@ -288,6 +312,7 @@ impl App {
                 "History limit reached"
             }
         })?;
+        self.motion.clear();
         self.interpreter.undo(event);
         if matches!(event.change, Change::Output { .. }) {
             self.output
@@ -306,6 +331,7 @@ impl App {
         self.edit_state = EditState::None;
         self.tape_base = 0;
         self.output = ui::OutputView::new();
+        self.motion.clear();
         self.history.reset();
         self.interpreter.reset();
         self.state = State::initial(&self.interpreter);

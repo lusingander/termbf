@@ -96,6 +96,10 @@ impl Clock {
         true
     }
 
+    pub fn frame_timeout(&self, now: Instant) -> Duration {
+        self.frame_at.saturating_duration_since(now)
+    }
+
     pub fn frame_due(&self, now: Instant) -> bool {
         self.dirty && now >= self.frame_at
     }
