@@ -1,8 +1,11 @@
+mod history;
+
 use std::{
     sync::{Arc, RwLock, mpsc},
     time::Duration,
 };
 
+use history::History;
 use itsuki::zero_indexed_enum;
 use laurier::{key_code, key_code_char};
 use ratatui::{
@@ -14,7 +17,7 @@ use tui_input::{Input, backend::crossterm::EventHandler};
 
 use crate::{
     event::AppEvent,
-    interpreter::{Interpreter, RuntimeError},
+    interpreter::{Interpreter, RuntimeError, StepEvent},
     ui,
 };
 
@@ -96,6 +99,7 @@ pub struct App {
     pub input_input: Input,
     pub error: Option<RuntimeError>,
     pub interpreter: Interpreter,
+    history: History,
     pub speed: Arc<RwLock<Speed>>,
     pub debug: bool,
     quit: bool,
@@ -113,6 +117,7 @@ impl App {
             input_input,
             error: None,
             interpreter,
+            history: History::default(),
             speed,
             debug,
             quit: false,
@@ -152,6 +157,7 @@ impl App {
                 }
                 key_code!(KeyCode::Esc) => {
                     self.edit_state = EditState::None;
+                    self.reset_interpreter();
                     self.interpreter
                         .set_input(self.input_input.value().as_bytes());
                 }
@@ -200,7 +206,6 @@ impl App {
             key_code_char!('e') => {
                 if let (State::Default, SelectItem::Input) = (self.state, self.selected) {
                     self.edit_state = EditState::EditInput;
-                    self.reset_interpreter();
                 }
             }
             key_code!(KeyCode::Enter) => match self.selected {
@@ -258,18 +263,44 @@ impl App {
 
     fn advance(&mut self, active: State) {
         match self.interpreter.step() {
-            Ok(Some(_)) if !self.interpreter.end() => {
-                self.state = active;
-                return;
+            Ok(Some(event)) => {
+                self.history.record(event);
+                if !self.interpreter.end() {
+                    self.state = active;
+                    return;
+                }
             }
             Err(err) => self.error = Some(err),
-            Ok(_) => {}
+            Ok(None) => {}
         }
         self.state = State::Stop;
         self.selected = SelectItem::Reset;
     }
 
+    #[cfg_attr(not(test), expect(dead_code))]
+    fn step_back(&mut self) -> Result<StepEvent, &'static str> {
+        let event = self.history.pop_undo().ok_or_else(|| {
+            if self.interpreter.total_step_count() == 0 {
+                "At start of program"
+            } else {
+                "History limit reached"
+            }
+        })?;
+        self.interpreter.undo(event);
+        self.error = None;
+        self.state = if self.interpreter.total_step_count() == 0 {
+            State::Default
+        } else {
+            State::Play
+        };
+        if matches!(self.selected, SelectItem::Reset | SelectItem::Pause) {
+            self.selected = SelectItem::Step;
+        }
+        Ok(event)
+    }
+
     fn reset_interpreter(&mut self) {
+        self.history.reset();
         self.error = None;
         self.interpreter.reset();
     }
@@ -291,6 +322,60 @@ mod tests {
             .iter()
             .map(|cell| cell.symbol())
             .collect()
+    }
+
+    fn test_app(source: &str) -> App {
+        let program = Program::parse(source.into()).unwrap();
+        let vm = Interpreter::new(program, b"", 1, false).unwrap();
+        App::new(vm, Arc::new(RwLock::new(Speed::Normal)), false)
+    }
+
+    #[test]
+    fn history_stops_at_the_boundary_and_only_replays_removed_steps() {
+        let mut app = test_app("+++.");
+        app.history = History::new(2);
+        for _ in 0..4 {
+            app.advance(State::Play);
+        }
+        assert_eq!(app.state, State::Stop);
+        app.advance(State::Play);
+        let output = app.step_back().unwrap();
+        assert!(app.interpreter.output().is_empty());
+        assert_eq!(app.state, State::Play);
+        let write = app.step_back().unwrap();
+        assert_eq!(app.step_back(), Err("History limit reached"));
+        assert_eq!(app.interpreter.total_step_count(), 2);
+        assert_eq!(app.interpreter.memory(), &[2]);
+        assert_eq!(app.history.recent().count(), 2);
+        for event in [write, output] {
+            app.advance(State::Play);
+            assert_eq!(app.history.recent().next_back(), Some(&event));
+        }
+        assert_eq!(app.history.recent().count(), 4);
+        assert_eq!(app.interpreter.output(), &[3]);
+        app.handle_key_event(KeyEvent::from(KeyCode::Enter));
+        assert_eq!(app.step_back(), Err("At start of program"));
+        assert_eq!(app.history.recent().next(), None);
+    }
+
+    #[test]
+    fn undo_after_an_error_only_reverts_the_last_success() {
+        let mut app = test_app("+>");
+        app.advance(State::AutoPlay);
+        app.handle_tick();
+        assert!(app.error.is_some());
+        assert_eq!(app.history.recent().count(), 1);
+        assert_eq!(app.step_back().unwrap().pc_before, 0);
+        assert!(app.error.is_none());
+        assert_eq!(app.state, State::Default);
+        assert_eq!(app.interpreter.memory(), &[0]);
+        assert_eq!(app.step_back(), Err("At start of program"));
+
+        let mut app = test_app("<");
+        app.advance(State::Play);
+        assert_eq!(app.step_back(), Err("At start of program"));
+        assert!(app.error.is_some());
+        assert_eq!(app.state, State::Stop);
     }
 
     #[test]
