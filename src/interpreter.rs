@@ -236,24 +236,27 @@ abc .,
     }
 
     #[test]
-    fn test_interpreter_hello_world() {
-        let source = "++++++++[>++++[>++>+++>+++>+<<<<-]>+>+>->>+[<]<-]>>.>---.+++++++..+++.>>.<-.<.+++.------.--------.>>+.>++.";
-        let output = run_interpreter(source, "");
-        assert_eq!(output, "Hello World!\n")
-    }
-
-    #[test]
-    fn test_interpreter_echo() {
-        let source = ",[.,]";
-        let output = run_interpreter(source, "Rust");
-        assert_eq!(output, "Rust")
-    }
-
-    fn run_interpreter(source: &str, input: &str) -> String {
-        let mut interpreter = Interpreter::new(source, input);
-        while !interpreter.end() {
-            interpreter.step()
+    fn sample_outputs_and_step_counts() {
+        for (file, input, steps, output) in [
+            ("hello.bf", "", 906, "Hello World!\n"),
+            ("hello2.bf", "", 906, "Hello World!\n"),
+            ("echo.bf", "Rust", 14, "Rust"),
+            (
+                "termbf.bf",
+                "",
+                959,
+                "termbf - Terminal Brainf*ck visualizer",
+            ),
+        ] {
+            let source = std::fs::read_to_string(format!("bf/{file}")).unwrap();
+            let mut interpreter = Interpreter::new(&source, input);
+            for step in 0..steps {
+                assert!(!interpreter.end(), "{file} ended at step {step}");
+                interpreter.step();
+            }
+            assert!(interpreter.end(), "{file}");
+            assert_eq!(interpreter.total_step_count(), steps, "{file}");
+            assert_eq!(interpreter.output(), output, "{file}");
         }
-        interpreter.output
     }
 }
