@@ -1,6 +1,7 @@
 use crate::program::{Op, Position, Program};
 
 pub const DEFAULT_CELLS: usize = 30_000;
+const MAX_OUTPUT: usize = 16 * 1024 * 1024;
 const MAX_CELLS: usize = 16 * 1024 * 1024;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -28,14 +29,15 @@ pub struct Interpreter {
 
     program: Program,
     cur: usize,
-    input: String,
-    output: String,
+    input: Vec<u8>,
+    input_pos: usize,
+    output: Vec<u8>,
 
     step_count: usize,
 }
 
 impl Interpreter {
-    pub fn new(program: Program, input: &str, cells: usize, strict: bool) -> Result<Self, String> {
+    pub fn new(program: Program, input: &[u8], cells: usize, strict: bool) -> Result<Self, String> {
         if !(1..=MAX_CELLS).contains(&cells) {
             return Err(format!("--cells must be between 1 and {MAX_CELLS}"));
         }
@@ -50,21 +52,23 @@ impl Interpreter {
             ptr: 0,
             program,
             cur: 0,
-            input: input.to_string(),
-            output: String::new(),
+            input: input.to_vec(),
+            input_pos: 0,
+            output: Vec::new(),
             step_count: 0,
         })
     }
 
-    pub fn input(&self) -> &str {
-        &self.input
+    pub fn unread_input(&self) -> &[u8] {
+        &self.input[self.input_pos..]
     }
 
-    pub fn set_input(&mut self, input: String) {
-        self.input = input;
+    pub fn set_input(&mut self, input: &[u8]) {
+        self.input = input.to_vec();
+        self.input_pos = 0;
     }
 
-    pub fn output(&self) -> &str {
+    pub fn output(&self) -> &[u8] {
         &self.output
     }
 
@@ -92,15 +96,11 @@ impl Interpreter {
         self.cur == self.program.instructions.len()
     }
 
-    pub fn running(&self) -> bool {
-        self.step_count > 0
-    }
-
-    pub fn reset(&mut self, input: &str) {
+    pub fn reset(&mut self) {
         self.memory.fill(0);
         self.ptr = 0;
         self.cur = 0;
-        self.input = input.to_owned();
+        self.input_pos = 0;
         self.output.clear();
         self.step_count = 0;
     }
@@ -132,11 +132,22 @@ impl Interpreter {
             Op::Open(close) if *value == 0 => next = close + 1,
             Op::Close(open) if *value != 0 => next = open + 1,
             Op::Open(_) | Op::Close(_) => {}
-            Op::Output => self.output.push(*value as char),
+            Op::Output => {
+                if self.output.len() == MAX_OUTPUT {
+                    return Err(error("output limit reached (16 MiB)"));
+                }
+                self.output
+                    .try_reserve(1)
+                    .map_err(|_| error("cannot allocate output"))?;
+                self.output.push(*value);
+            }
             Op::Input => {
-                let mut chars = self.input.chars();
-                *value = chars.next().unwrap_or_default() as u8;
-                self.input = chars.collect();
+                if let Some(&byte) = self.input.get(self.input_pos) {
+                    *value = byte;
+                    self.input_pos += 1;
+                } else {
+                    *value = 0;
+                }
             }
         }
         self.cur = next;
@@ -150,7 +161,7 @@ mod tests {
     use super::*;
 
     fn vm(source: &str, cells: usize, strict: bool) -> Interpreter {
-        Interpreter::new(Program::parse(source.into()).unwrap(), "", cells, strict).unwrap()
+        Interpreter::new(Program::parse(source.into()).unwrap(), b"", cells, strict).unwrap()
     }
 
     fn assert_failure(vm: &mut Interpreter, message: &'static str) {
@@ -162,6 +173,7 @@ mod tests {
                 vm.step_count,
                 vm.memory.clone(),
                 vm.input.clone(),
+                vm.input_pos,
                 vm.output.clone(),
             )
         };
@@ -174,7 +186,8 @@ mod tests {
     fn rejects_invalid_tape_sizes() {
         for cells in [0, MAX_CELLS + 1, usize::MAX] {
             assert!(
-                Interpreter::new(Program::parse(String::new()).unwrap(), "", cells, false).is_err()
+                Interpreter::new(Program::parse(String::new()).unwrap(), b"", cells, false)
+                    .is_err()
             );
         }
     }
@@ -221,6 +234,50 @@ mod tests {
     }
 
     #[test]
+    fn eof_writes_zero_without_consuming_another_byte() {
+        let mut tape = vm(",,.", 1, false);
+        tape.set_input(b"A");
+        tape.step().unwrap();
+        assert_eq!(tape.memory(), b"A");
+        tape.step().unwrap();
+        assert_eq!(tape.input_pos, 1);
+        assert!(tape.unread_input().is_empty());
+        tape.step().unwrap();
+        assert_eq!(tape.output(), &[0]);
+        assert_eq!(tape.step(), Ok(None));
+        assert_eq!(tape.output(), &[0]);
+        assert_eq!(tape.total_step_count(), 3);
+    }
+
+    #[test]
+    fn reads_and_writes_one_byte_per_instruction() {
+        let mut tape = vm(",.,.,.>", 1, true);
+        let bytes = "あ".as_bytes();
+        tape.set_input(bytes);
+        for i in 1..=3 {
+            tape.step().unwrap();
+            assert_eq!(tape.unread_input(), &bytes[i..]);
+            tape.step().unwrap();
+            assert_eq!(tape.output(), &bytes[..i]);
+        }
+        assert_failure(&mut tape, "past right end of tape");
+        tape.reset();
+        assert_eq!(tape.unread_input(), bytes);
+        assert!(tape.output().is_empty());
+        tape.step().unwrap();
+        assert_eq!(tape.memory(), &[0xe3]);
+    }
+
+    #[test]
+    fn output_limit_stops_before_appending() {
+        let mut tape = vm("..", 1, false);
+        tape.output.resize(MAX_OUTPUT - 1, 1);
+        tape.step().unwrap();
+        assert_eq!(tape.output().len(), MAX_OUTPUT);
+        assert_failure(&mut tape, "output limit reached (16 MiB)");
+    }
+
+    #[test]
     fn sample_outputs_and_step_counts() {
         for (file, input, steps, output) in [
             ("hello.bf", "", 906, "Hello World!\n"),
@@ -234,16 +291,20 @@ mod tests {
             ),
         ] {
             let source = std::fs::read_to_string(format!("bf/{file}")).unwrap();
-            let mut interpreter =
-                Interpreter::new(Program::parse(source).unwrap(), input, DEFAULT_CELLS, false)
-                    .unwrap();
+            let mut interpreter = Interpreter::new(
+                Program::parse(source).unwrap(),
+                input.as_bytes(),
+                DEFAULT_CELLS,
+                false,
+            )
+            .unwrap();
             for step in 0..steps {
                 assert!(!interpreter.end(), "{file} ended at step {step}");
                 interpreter.step().unwrap();
             }
             assert!(interpreter.end(), "{file}");
             assert_eq!(interpreter.total_step_count(), steps, "{file}");
-            assert_eq!(interpreter.output(), output, "{file}");
+            assert_eq!(interpreter.output(), output.as_bytes(), "{file}");
         }
     }
 }

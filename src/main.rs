@@ -23,7 +23,10 @@ use crate::{
 
 /// termbf - Terminal Brainf*ck visualizer
 #[derive(Parser)]
-#[command(version)]
+#[command(
+    version,
+    after_help = "Input is UTF-8. Each comma reads one byte (zero at EOF). Each dot writes one byte.\nExecution stops at either tape boundary or if output would exceed 16 MiB."
+)]
 struct Args {
     /// brainf*ck source code file
     #[arg(short = 's', long = "source", value_name = "FILE")]
@@ -68,7 +71,7 @@ fn main() -> std::io::Result<()> {
         std::process::exit(1);
     });
     let interpreter =
-        Interpreter::new(program, "", args.cells, args.strict).unwrap_or_else(|err| {
+        Interpreter::new(program, b"", args.cells, args.strict).unwrap_or_else(|err| {
             eprintln!("termbf: {err}");
             std::process::exit(1);
         });

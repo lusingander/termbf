@@ -1244,6 +1244,8 @@ dependencies = [
  "laurier",
  "ratatui",
  "tui-input",
+ "unicode-segmentation",
+ "unicode-width",
 ]
 
 [[package]]

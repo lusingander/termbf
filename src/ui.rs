@@ -6,6 +6,9 @@ use ratatui::{
     widgets::{Block, BorderType, Borders, Padding, Paragraph, Wrap},
 };
 
+use unicode_segmentation::UnicodeSegmentation;
+use unicode_width::UnicodeWidthStr;
+
 use crate::{
     app::{App, EditState, SelectItem, Speed, State},
     widget::memory::Memory,
@@ -55,17 +58,16 @@ fn render_outputs(f: &mut Frame, area: Rect, app: &App) {
     let source_area = build_textarea(app, "Source", source, SelectItem::Source);
     f.render_widget(source_area, chunks[0]);
 
-    let input = input_content(app, chunks[1]);
-    let input_area = build_textarea(app, "Input", input, SelectItem::Input);
-    f.render_widget(input_area, chunks[1]);
-    set_input_cursor(f, app, chunks[1]);
+    render_input(f, app, chunks[1]);
 
     let mem = app.interpreter.memory();
     let memory = build_memory(app, mem, SelectItem::Memory);
     f.render_widget(memory, chunks[2]);
 
-    let output = output_content(app, chunks[3]);
-    let output_area = build_textarea(app, "Output", output, SelectItem::Output);
+    let bytes = app.interpreter.output();
+    let label = format!("Output ({} B)", bytes.len());
+    let output = byte_text(bytes, content_width(chunks[3]), true);
+    let output_area = build_textarea(app, &label, output, SelectItem::Output);
     f.render_widget(output_area, chunks[3]);
 }
 
@@ -164,38 +166,94 @@ fn source_text(app: &App) -> Text<'_> {
     Text::from(lines)
 }
 
-fn input_content(app: &App, area: Rect) -> &str {
-    let input = if app.interpreter.running() {
-        app.interpreter.input()
+fn content_width(area: Rect) -> usize {
+    usize::from(area.width.saturating_sub(4)) // Border and padding.
+}
+
+fn render_input(f: &mut Frame, app: &App, area: Rect) {
+    let width = content_width(area);
+    let editing = app.edit_state == EditState::EditInput;
+    let bytes = if editing {
+        app.input_input.value().as_bytes()
     } else {
-        app.input_input.value()
+        app.interpreter.unread_input()
     };
-
-    if app.edit_state == EditState::EditInput {
-        let max_width = area.width - 4 /* border + padding */;
-        let input_start = input.len().saturating_sub(max_width as usize);
-        &input[input_start..]
+    let label = format!("Input ({} B)", bytes.len());
+    let text = if editing && width > 0 {
+        let scroll = app.input_input.visual_scroll(width - 1);
+        let cursor = app.input_input.visual_cursor().saturating_sub(scroll);
+        if area.height >= 3 {
+            f.set_cursor_position((area.x + 2 + cursor.min(width - 1) as u16, area.y + 1));
+        }
+        let mut value = app.input_input.value();
+        let mut skipped = 0;
+        for grapheme in value.graphemes(true) {
+            if skipped >= scroll {
+                break;
+            }
+            skipped += grapheme.width();
+            value = &value[grapheme.len()..];
+        }
+        value.to_owned()
     } else {
-        input
-    }
+        byte_text(bytes, width, false)
+    };
+    f.render_widget(build_textarea(app, &label, text, SelectItem::Input), area);
 }
 
-fn set_input_cursor(f: &mut Frame, app: &App, area: Rect) {
-    if app.edit_state == EditState::EditInput {
-        let visual_cursor = app.input_input.visual_cursor() as u16;
-        let max_width = area.width - 4 /* border + padding */;
-        let cursor_x = area.x + 2 /* border + padding */ + visual_cursor.min(max_width);
-        let cursor_y = area.y + 1 /* border */;
-        f.set_cursor_position((cursor_x, cursor_y));
+// Keep escapes and graphemes whole when clipping the unread head or output tail.
+fn byte_text(bytes: &[u8], width: usize, tail: bool) -> String {
+    use std::fmt::Write;
+
+    // Bound work per frame even for a long-running output loop.
+    let budget = width * 4;
+    let bytes = if tail {
+        &bytes[bytes.len().saturating_sub(budget)..]
+    } else {
+        &bytes[..bytes.len().min(budget)]
+    };
+    let mut text = String::new();
+    let mut spans = Vec::new();
+    for chunk in bytes.utf8_chunks() {
+        for grapheme in chunk.valid().graphemes(true) {
+            let start = text.len();
+            let columns = if grapheme.chars().any(char::is_control) {
+                for byte in grapheme.bytes() {
+                    write!(text, "\\x{byte:02X}").unwrap();
+                }
+                text.len() - start
+            } else {
+                text.push_str(grapheme);
+                grapheme.width()
+            };
+            spans.push((start, columns));
+        }
+        for byte in chunk.invalid() {
+            spans.push((text.len(), 4));
+            write!(text, "\\x{byte:02X}").unwrap();
+        }
     }
-}
-
-fn output_content(app: &App, area: Rect) -> &str {
-    let output = app.interpreter.output();
-
-    let max_width = area.width - 4 /* border + padding */;
-    let output_start = output.len().saturating_sub(max_width as usize);
-    &output[output_start..]
+    let mut remaining = width;
+    if tail {
+        let mut start = text.len();
+        for (offset, columns) in spans.into_iter().rev() {
+            if columns > remaining {
+                break;
+            }
+            remaining -= columns;
+            start = offset;
+        }
+        text.drain(..start);
+    } else {
+        for (offset, columns) in spans {
+            if columns > remaining {
+                text.truncate(offset);
+                break;
+            }
+            remaining -= columns;
+        }
+    }
+    text
 }
 
 fn build_header(label: &str) -> Paragraph<'_> {
@@ -389,9 +447,20 @@ mod tests {
     use crate::program::Program;
 
     #[test]
+    fn byte_views_keep_controls_and_incomplete_utf8_visible() {
+        assert_eq!(byte_text(b"\x00\x1b\xff", 12, true), r"\x00\x1B\xFF");
+        assert_eq!(byte_text(&[0xe3, 0x81], 8, true), r"\xE3\x81");
+        assert_eq!(byte_text(&[0x81, 0x82], 8, false), r"\x81\x82");
+        assert_eq!(byte_text("aあ".as_bytes(), 2, true), "あ");
+        assert_eq!(byte_text("あb".as_bytes(), 2, false), "あ");
+        assert_eq!(byte_text("ae\u{301}".as_bytes(), 1, true), "e\u{301}");
+        assert_eq!(byte_text(b"abc", 0, true), "");
+    }
+
+    #[test]
     fn highlights_instruction_after_wide_character() {
         let program = Program::parse("+\r\nあ+後".into()).unwrap();
-        let vm = crate::interpreter::Interpreter::new(program, "", 1, false).unwrap();
+        let vm = crate::interpreter::Interpreter::new(program, b"", 1, false).unwrap();
         let mut app = App::new(vm, Arc::new(RwLock::new(Speed::Normal)), false);
         app.interpreter.step().unwrap();
         app.state = State::Play;

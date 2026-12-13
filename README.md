@@ -25,11 +25,16 @@ Options:
       --strict         Stop on cell overflow or underflow instead of wrapping
   -h, --help           Print help
   -V, --version        Print version
+
+Input is UTF-8. Each comma reads one byte (zero at EOF). Each dot writes one byte.
+Execution stops at either tape boundary or if output would exceed 16 MiB.
 ```
 
 ## Brainf\*ck interpreter specification
 
-- EOF returns 0
+- Each `,` reads one byte of UTF-8 input. At EOF it writes zero without advancing the input position.
+- Each `.` appends one byte. Output is limited to 16 MiB. The next write stops execution and preserves all previous bytes.
+- Input shows unread bytes and Output shows the most recent bytes. The single-line views display control bytes and incomplete or invalid UTF-8 as `\xHH`. For example, three reads and writes of `あ` produce `E3 81 82` and the display shows `あ` once all three bytes arrive.
 - The tape starts with 30,000 zeroed byte cells by default. Use `--cells N` to choose a size from 1 to 16,777,216.
 - The pointer starts at address 0. Moving past either end always stops execution.
 - Cells wrap by default (`255 + 1 = 0` and `0 - 1 = 255`). Use `--strict` to stop on overflow or underflow.

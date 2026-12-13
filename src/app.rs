@@ -153,7 +153,7 @@ impl App {
                 key_code!(KeyCode::Esc) => {
                     self.edit_state = EditState::None;
                     self.interpreter
-                        .set_input(self.input_input.value().to_owned());
+                        .set_input(self.input_input.value().as_bytes());
                 }
                 _ => {
                     self.input_input.handle_event(&Event::Key(key));
@@ -271,7 +271,7 @@ impl App {
 
     fn reset_interpreter(&mut self) {
         self.error = None;
-        self.interpreter.reset(self.input_input.value());
+        self.interpreter.reset();
     }
 }
 
@@ -284,7 +284,7 @@ mod tests {
     fn manual_and_auto_errors_stop_at_the_same_instruction_until_reset() {
         for auto in [false, true] {
             let program = Program::parse("+\nあ>".into()).unwrap();
-            let vm = Interpreter::new(program, "", 1, false).unwrap();
+            let vm = Interpreter::new(program, b"", 1, false).unwrap();
             let mut app = App::new(vm, Arc::new(RwLock::new(Speed::Normal)), false);
             let enter = KeyEvent::from(KeyCode::Enter);
             if auto {
