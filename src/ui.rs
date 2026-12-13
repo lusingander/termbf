@@ -1,7 +1,7 @@
 mod source;
 use ratatui::{
     Frame,
-    layout::{Constraint, Layout, Rect},
+    layout::{Constraint, Layout, Rect, Size},
     style::{Color, Modifier, Style},
     text::Text,
     widgets::{Block, BorderType, Borders, Padding, Paragraph, Wrap},
@@ -20,7 +20,15 @@ const APP_COLOR: Color = Color::Yellow;
 const DEFAULT_COLOR: Color = Color::Reset;
 const DISABLED_COLOR: Color = Color::DarkGray;
 
+pub fn too_small(size: Size) -> bool {
+    size.width < 24 || size.height < 8
+}
+
 pub fn render(f: &mut Frame, app: &App) {
+    if too_small(f.area().as_size()) {
+        f.render_widget(Paragraph::new("q quit  ·  need 24×8"), f.area());
+        return;
+    }
     use Constraint::*;
     let debug_area_length = if app.debug { 1 } else { 0 };
     let constraints = vec![

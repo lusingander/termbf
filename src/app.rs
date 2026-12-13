@@ -12,6 +12,7 @@ use ratatui::{
     Terminal,
     backend::Backend,
     crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind},
+    layout::Size,
 };
 use tui_input::{Input, backend::crossterm::EventHandler};
 
@@ -90,6 +91,7 @@ pub struct App {
     history: History,
     pub speed: Speed,
     pub debug: bool,
+    size: Size,
     quit: bool,
 }
 
@@ -106,6 +108,7 @@ impl App {
             history: History::default(),
             speed: Speed::default(),
             debug,
+            size: Size::new(80, 24),
             quit: false,
         }
     }
@@ -118,6 +121,7 @@ impl App {
         &mut self,
         terminal: &mut Terminal<B>,
     ) -> io::Result<()> {
+        self.resize(terminal.size()?);
         self.run(Instant::now, event::wait, |app| {
             terminal.draw(|frame| ui::render(frame, app))?;
             Ok(())
@@ -145,7 +149,10 @@ impl App {
                     }
                     true
                 }
-                Some(Event::Resize(..)) => true,
+                Some(Event::Resize(width, height)) => {
+                    self.resize(Size::new(width, height));
+                    true
+                }
                 _ => false,
             };
             let time = now();
@@ -163,8 +170,20 @@ impl App {
         }
     }
 
+    fn resize(&mut self, size: Size) {
+        self.size = size;
+        if ui::too_small(size) {
+            self.pause();
+        }
+    }
+
     fn handle_key_event(&mut self, key: KeyEvent) {
         use ratatui as ratatui_crossterm;
+
+        if ui::too_small(self.size) {
+            self.quit = matches!(key, key_code_char!('q') | key_code_char!('c', Ctrl));
+            return;
+        }
 
         if self.edit_state == EditState::EditInput {
             match key {

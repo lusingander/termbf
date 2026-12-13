@@ -145,3 +145,29 @@ fn input_and_draw_errors_leave_the_loop() {
         .unwrap_err();
     assert_eq!(err.to_string(), "draw");
 }
+
+#[test]
+fn tiny_terminal_blocks_playback_until_explicit_resume() {
+    let mut app = test_app("+[]");
+    app.resize(Size::new(0, 0));
+    let space = || key(KeyCode::Char(' '));
+    let (waits, frames) = script(
+        &mut app,
+        [
+            (0, space()),
+            (0, Some(Event::Resize(80, 24))),
+            (0, space()),
+            (62_500, None),
+            (62_500, Some(Event::Resize(3, 1))),
+            (0, key(KeyCode::Right)),
+            (0, Some(Event::Resize(120, 40))),
+            (0, space()),
+            (0, key(KeyCode::Char('q'))),
+        ],
+    );
+    assert_eq!(frames[1], (State::Ready, 0));
+    assert_eq!(&frames[5..8], &[(State::Paused, 1); 3]);
+    assert_eq!(&waits[5..8], &[None; 3]);
+    assert_eq!(app.state, State::Running);
+    assert_eq!(app.interpreter.total_step_count(), 1);
+}
