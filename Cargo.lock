@@ -529,17 +529,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "49f1f14873335454500d59611f1cf4a4b0f786f9ac11f4312a78e4cf2566695b"
 
 [[package]]
-name = "itsuki"
-version = "0.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "008084931cce881d97208c215148bcd46e15205cf68b369f0002c4609220f8af"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.112",
-]
-
-[[package]]
 name = "js-sys"
 version = "0.3.83"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1240,7 +1229,6 @@ name = "termbf"
 version = "0.1.2"
 dependencies = [
  "clap",
- "itsuki",
  "laurier",
  "ratatui",
  "tui-input",

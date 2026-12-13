@@ -34,7 +34,7 @@ Moving off the tape or writing more than 16 MiB of output stops execution.
 
 Press Space to play, pause, or replay a finished program. Right pauses and runs one instruction. Up and Down select 4, 16 (default), 48, or 160 instructions per second. Press `r` to reset, Esc to pause, and `q` or Ctrl+C to quit.
 
-To edit input before playback, select Input with Tab and press `e`. Esc applies the text and returns to playback controls.
+To edit input before playback, press `i` or select Input with Tab and press `e`. Esc applies the text and returns to playback controls.
 
 ## Brainf\*ck interpreter specification
 
@@ -44,7 +44,7 @@ To edit input before playback, select Input with Tab and press `e`. Esc applies 
 - The tape starts with 30,000 zeroed byte cells by default. Use `--cells N` to choose a size from 1 to 16,777,216.
 - The pointer starts at address 0. Moving past either end always stops execution.
 - Cells wrap by default (`255 + 1 = 0` and `0 - 1 = 255`). Use `--strict` to stop on overflow or underflow.
-- On a runtime error, the TUI shows the source location and keeps the last successful state. Press Enter on Reset to start over.
+- On a runtime error, the TUI shows the source location and keeps the last successful state. Press `r` to reset.
 - All characters other than the eight basic commands are ignored
 
 ## License

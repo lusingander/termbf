@@ -182,9 +182,10 @@ fn sample_displays_current_address_and_output_byte_count() {
         for (width, height) in [(80, 24), (120, 40)] {
             let view = screen(&app, width, height);
             assert_eq!(app.interpreter.current_ptr(), ptr);
-            assert!(view.contains(&format!("{ptr:02}")));
-            assert!(view.contains(&format!("Output ({} B)", output.len())));
-            assert!(view.contains(&format!("│ {output} ")));
+            assert!(view.contains(&format!("@{ptr:02}  0x")));
+            assert!(view.contains("OUTPUT"));
+            assert!(view.contains(&format!("{} B", output.len())));
+            assert!(view.contains(&format!(" {output} ")));
         }
     }
     assert_eq!(app.state, State::Done);
@@ -242,12 +243,10 @@ fn manual_and_auto_errors_stop_at_the_same_instruction_until_reset() {
             app.advance(State::Running);
             app.advance(State::Running);
         } else {
-            app.selected = SelectItem::Step;
-            app.handle_key_event(enter);
-            app.handle_key_event(enter);
+            press(&mut app, KeyCode::Right);
+            press(&mut app, KeyCode::Right);
         }
         assert!(matches!(app.state, State::Error(_)));
-        assert_eq!(app.selected, SelectItem::Reset);
         press(&mut app, KeyCode::Right);
         press(&mut app, KeyCode::Char(' '));
         press(&mut app, KeyCode::Up);

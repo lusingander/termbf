@@ -16,7 +16,6 @@ exclude = ["/.github", "/img", "/bf"]
 
 [dependencies]
 clap = { version = "4.5.53", features = ["derive"] }
-itsuki = "0.2.1"
 laurier = "0.3.0"
 ratatui = "0.30.0"
 tui-input = "0.15.0"

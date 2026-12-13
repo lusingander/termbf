@@ -59,8 +59,16 @@ fn main() -> std::io::Result<()> {
             eprintln!("termbf: {err}");
             std::process::exit(1);
         });
+    let mut app = App::new(interpreter, args.debug);
+    app.filename = std::path::Path::new(&args.source_file)
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect();
     let mut terminal = ratatui::init();
-    let ret = App::new(interpreter, args.debug).start(&mut terminal);
+    let ret = app.start(&mut terminal);
 
     ratatui::restore();
     ret

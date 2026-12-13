@@ -89,6 +89,10 @@ impl Interpreter {
         })
     }
 
+    pub fn input_pos(&self) -> usize {
+        self.input_pos
+    }
+
     pub fn unread_input(&self) -> &[u8] {
         &self.input[self.input_pos..]
     }
