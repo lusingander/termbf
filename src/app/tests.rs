@@ -159,14 +159,33 @@ fn first_output_disappears_and_returns_once_on_replay() {
         app.advance(State::Paused);
     }
     let recent = app.history.recent().copied().collect::<Vec<_>>();
-    app.advance(State::Paused);
+    let before = screen(&app, 80, 24);
+    press(&mut app, KeyCode::Right);
     assert_eq!(app.interpreter.output(), b"t");
-    let event = app.step_back().unwrap();
+    let event = *app.recent().next().unwrap();
+    press(&mut app, KeyCode::Left);
     assert_eq!(app.interpreter.total_step_count(), 714);
     assert_eq!(app.interpreter.current_ptr(), 6);
     assert!(app.interpreter.output().is_empty());
     assert!(app.history.recent().eq(&recent));
-    app.advance(State::Paused);
+    let differences = |app: &App| {
+        before
+            .chars()
+            .zip(screen(app, 80, 24).chars())
+            .enumerate()
+            .filter(|(_, (a, b))| a != b)
+            .collect::<Vec<_>>()
+    };
+    // The title is the only row that may still show the removed letter.
+    assert_eq!(differences(&app), [(16 * 80 + 10, (' ', 't'))]);
+    app.motion.elapse(Duration::from_millis(100));
+    let target = app.tape_window(80).center(6).unwrap() as usize;
+    let col = 10 + (target - 10) * 3 / 4;
+    assert_eq!(differences(&app), [(16 * 80 + col, (' ', 't'))]);
+    app.motion.elapse(Duration::from_millis(100));
+    assert!(!app.motion.active());
+    assert_eq!(screen(&app, 80, 24), before);
+    press(&mut app, KeyCode::Right);
     assert_eq!(app.history.recent().next_back(), Some(&event));
     assert_eq!(app.interpreter.output(), b"t");
 }
@@ -730,4 +749,34 @@ fn left_retraces_echo_input_branches_and_output_from_done() {
     assert!(screen(&app, 80, 24).contains("At start of program"));
     press(&mut app, KeyCode::Right);
     assert!(app.rewind_notice.is_none());
+}
+
+#[test]
+fn reverse_output_respects_motion_settings_resize_and_immediate_replay() {
+    let mut app = test_app(",.");
+    app.interpreter.set_input(b"A");
+    press(&mut app, KeyCode::Right);
+    for size in [Size::new(24, 8), Size::new(60, 18), Size::new(120, 40)] {
+        press(&mut app, KeyCode::Right);
+        press(&mut app, KeyCode::Left);
+        assert!(matches!(
+            app.motion.scene(),
+            Some((Scene::ReturnOutput { byte: b'A', .. }, _))
+        ));
+        app.resize(size);
+        assert!(!app.motion.active());
+        let before = screen(&app, size.width, size.height);
+        press(&mut app, KeyCode::Right);
+        press(&mut app, KeyCode::Left);
+        assert!(screen(&app, size.width, size.height).contains("OUTPUT   A"));
+        press(&mut app, KeyCode::Right);
+        assert!(matches!(app.motion.scene(), Some((Scene::Finish, _))));
+        assert_eq!(app.interpreter.output(), b"A");
+        press(&mut app, KeyCode::Char('a'));
+        press(&mut app, KeyCode::Left);
+        assert!(!app.motion.active());
+        assert!(app.interpreter.output().is_empty());
+        press(&mut app, KeyCode::Char('a'));
+        assert_eq!(screen(&app, size.width, size.height), before);
+    }
 }
