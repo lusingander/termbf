@@ -13,3 +13,20 @@ fn invalid_source_exits_before_entering_the_tui() {
         "tests/data/unmatched.bf:2:4: unmatched ']'"
     );
 }
+
+#[test]
+fn rejects_invalid_cell_counts_before_entering_the_tui() {
+    for cells in ["0", "16777217", "18446744073709551616"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_termbf"))
+            .args(["--source", "bf/hello.bf", "--cells", cells])
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(output.stdout.is_empty());
+        assert!(
+            String::from_utf8(output.stderr)
+                .unwrap()
+                .contains("--cells")
+        );
+    }
+}

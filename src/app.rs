@@ -12,7 +12,11 @@ use ratatui::{
 };
 use tui_input::{Input, backend::crossterm::EventHandler};
 
-use crate::{event::AppEvent, interpreter::Interpreter, program::Program, ui};
+use crate::{
+    event::AppEvent,
+    interpreter::{Interpreter, RuntimeError},
+    ui,
+};
 
 #[zero_indexed_enum]
 enum State {
@@ -90,6 +94,7 @@ pub struct App {
     pub selected: SelectItem,
     pub source_scroll_offset: usize,
     pub input_input: Input,
+    pub error: Option<RuntimeError>,
     pub interpreter: Interpreter,
     pub speed: Arc<RwLock<Speed>>,
     pub debug: bool,
@@ -97,15 +102,16 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(program: Program, speed: Arc<RwLock<Speed>>, debug: bool) -> App {
+    pub fn new(interpreter: Interpreter, speed: Arc<RwLock<Speed>>, debug: bool) -> App {
         let input_input = Input::default();
-        let interpreter = Interpreter::new(program, input_input.value());
+
         App {
             state: State::Default,
             edit_state: EditState::None,
             selected: SelectItem::Source,
             source_scroll_offset: 0,
             input_input,
+            error: None,
             interpreter,
             speed,
             debug,
@@ -215,15 +221,7 @@ impl App {
                         self.selected = SelectItem::Start;
                     }
                 }
-                SelectItem::Step => {
-                    if self.interpreter.end() {
-                        self.state = State::Stop;
-                        self.selected = SelectItem::Reset;
-                    } else {
-                        self.interpreter.step();
-                        self.state = State::Play;
-                    }
-                }
+                SelectItem::Step => self.advance(State::Play),
                 _ => {}
             },
             key_code_char!(' ') => {
@@ -253,20 +251,64 @@ impl App {
     fn handle_resize(&mut self, _w: u16, _h: u16) {}
 
     fn handle_tick(&mut self) {
-        use SelectItem::*;
         if self.state == State::AutoPlay {
-            if self.interpreter.end() {
-                self.state = State::Stop;
-                if let Start | Pause | Step | Speed = self.selected {
-                    self.selected = Reset;
-                }
-            } else {
-                self.interpreter.step();
-            }
+            self.advance(State::AutoPlay);
         }
     }
 
+    fn advance(&mut self, active: State) {
+        match self.interpreter.step() {
+            Ok(Some(())) if !self.interpreter.end() => {
+                self.state = active;
+                return;
+            }
+            Err(err) => self.error = Some(err),
+            Ok(_) => {}
+        }
+        self.state = State::Stop;
+        self.selected = SelectItem::Reset;
+    }
+
     fn reset_interpreter(&mut self) {
+        self.error = None;
         self.interpreter.reset(self.input_input.value());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::program::Program;
+
+    #[test]
+    fn manual_and_auto_errors_stop_at_the_same_instruction_until_reset() {
+        for auto in [false, true] {
+            let program = Program::parse("+\nあ>".into()).unwrap();
+            let vm = Interpreter::new(program, "", 1, false).unwrap();
+            let mut app = App::new(vm, Arc::new(RwLock::new(Speed::Normal)), false);
+            let enter = KeyEvent::from(KeyCode::Enter);
+            if auto {
+                app.handle_key_event(KeyEvent::from(KeyCode::Char(' ')));
+                app.handle_tick();
+                app.handle_tick();
+            } else {
+                app.selected = SelectItem::Step;
+                app.handle_key_event(enter);
+                app.handle_key_event(enter);
+            }
+            app.handle_tick();
+            assert_eq!(
+                app.error.as_ref().unwrap().to_string(),
+                "2:2: past right end of tape"
+            );
+            assert_eq!(app.state, State::Stop);
+            assert_eq!(app.selected, SelectItem::Reset);
+            assert_eq!(app.interpreter.total_step_count(), 1);
+            assert_eq!(app.interpreter.memory(), &[1]);
+            app.handle_key_event(enter);
+            assert!(app.error.is_none());
+            assert_eq!(app.interpreter.memory(), &[0]);
+            assert_eq!(app.interpreter.total_step_count(), 0);
+        }
     }
 }

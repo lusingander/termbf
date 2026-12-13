@@ -27,7 +27,14 @@ pub fn render(f: &mut Frame, app: &App) {
     ];
     let chunks = Layout::vertical(constraints).split(f.area());
 
-    render_header(f, chunks[0]);
+    if let Some(error) = &app.error {
+        f.render_widget(
+            Paragraph::new(format!("ERROR {error}")).style(Style::new().fg(Color::Red)),
+            chunks[0],
+        );
+    } else {
+        render_header(f, chunks[0]);
+    }
     render_outputs(f, chunks[1], app);
     render_controls(f, chunks[2], app);
     render_help(f, chunks[3], app);
@@ -220,7 +227,7 @@ where
 }
 
 fn build_memory<'a>(app: &'a App, mem: &'a [u8], item: SelectItem) -> Memory<'a> {
-    let cur_ptr = usize::from(app.interpreter.current_ptr());
+    let cur_ptr = app.interpreter.current_ptr();
     let label = format!("Memory @{cur_ptr} ({} cells)", mem.len());
     Memory::new(mem, cur_ptr)
         .style(get_style_base(app, item, DEFAULT_COLOR, DISABLED_COLOR))
@@ -384,8 +391,9 @@ mod tests {
     #[test]
     fn highlights_instruction_after_wide_character() {
         let program = Program::parse("+\r\nあ+後".into()).unwrap();
-        let mut app = App::new(program, Arc::new(RwLock::new(Speed::Normal)), false);
-        app.interpreter.step();
+        let vm = crate::interpreter::Interpreter::new(program, "", 1, false).unwrap();
+        let mut app = App::new(vm, Arc::new(RwLock::new(Speed::Normal)), false);
+        app.interpreter.step().unwrap();
         app.state = State::Play;
         let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
         terminal
