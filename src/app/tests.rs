@@ -469,3 +469,45 @@ fn sample_trace_shows_the_staircase_loop_exit_and_output() {
         }
     }
 }
+
+#[test]
+fn trace_prioritizes_recent_bytes_and_restores_the_previous_frame() {
+    let mut app = test_app("[],.,.");
+    app.interpreter.set_input(b" \xff");
+    let frame = |app: &App| {
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|frame| ui::render(frame, app)).unwrap();
+        terminal.backend().buffer().clone()
+    };
+    let initial = frame(&app);
+    app.advance(State::Paused);
+    let skipped = frame(&app);
+    assert_eq!(skipped[(40, 15)].symbol(), "↷");
+    app.advance(State::Paused);
+    app.advance(State::Paused);
+    let output = frame(&app);
+    assert_eq!(output[(40, 15)].symbol(), "␣");
+    assert_eq!(output[(41, 15)].symbol(), "␣");
+    assert_eq!(output[(39, 15)].symbol(), "↷");
+    app.advance(State::Paused);
+    assert_eq!(frame(&app)[(40, 15)].symbol(), "•");
+    app.step_back().unwrap();
+    assert_eq!(frame(&app), output);
+    app.reset();
+    assert_eq!(frame(&app), initial);
+}
+
+#[test]
+fn trace_fades_by_instruction_age_and_distinguishes_wrapping_writes() {
+    let mut app = test_app("-+-+-+-+");
+    for _ in 0..8 {
+        app.advance(State::Paused);
+    }
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    terminal.draw(|frame| ui::render(frame, &app)).unwrap();
+    let buf = terminal.backend().buffer();
+    assert_eq!(buf[(42, 16)].symbol(), "+");
+    assert_eq!(buf[(38, 16)].symbol(), "-");
+    assert_eq!(buf[(40, 16)].fg, ratatui::style::Color::Rgb(80, 230, 195));
+    assert_ne!(buf[(40, 15)].fg, buf[(40, 16)].fg);
+}
