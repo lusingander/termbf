@@ -10,7 +10,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 use crate::{
-    app::{App, EditState, SelectItem, Speed, State},
+    app::{App, EditState, SelectItem, State},
     widget::memory::Memory,
 };
 
@@ -37,11 +37,11 @@ pub fn render(f: &mut Frame, app: &App) {
         );
     } else {
         let label = format!(
-            "termbf   {:?}   {} steps",
-            app.state,
-            app.interpreter.total_step_count()
-        )
-        .to_uppercase();
+            "termbf   {}   {} steps   {}/s",
+            format!("{:?}", app.state).to_uppercase(),
+            app.interpreter.total_step_count(),
+            app.speed.rate()
+        );
         f.render_widget(build_header(&label), chunks[0]);
     }
     render_outputs(f, chunks[1], app);
@@ -316,16 +316,7 @@ fn build_button<'a>(app: &'a App, label: &'a str, item: SelectItem) -> Paragraph
 }
 
 fn build_speed_select(app: &App, item: SelectItem) -> Paragraph<'_> {
-    let label = {
-        let s = app.speed.read().unwrap();
-        match *s {
-            Speed::VerySlow => "Speed: Very Slow",
-            Speed::Slow => "Speed: Slow",
-            Speed::Normal => "Speed: Normal",
-            Speed::Fast => "Speed: Fast",
-            Speed::VeryFast => "Speed: Very Fast",
-        }
-    };
+    let label = format!("Speed: {}/s", app.speed.rate());
     Paragraph::new(label)
         .style(get_style_base(app, item, APP_COLOR, DEFAULT_COLOR))
         .block(
@@ -370,7 +361,7 @@ fn help_msg_str(app: &App) -> String {
         State::Done if app.interpreter.total_step_count() > 0 => vec!["Space replay"],
         State::Done | State::Error(_) => vec![],
     };
-    hints.extend(["r reset", "q quit", "Tab select"]);
+    hints.extend(["↑↓ speed", "r reset", "q quit", "Tab select"]);
     match app.selected {
         SelectItem::Input if app.state == State::Ready => hints.push("e edit input"),
         SelectItem::Source => hints.push("j/k scroll"),
@@ -400,7 +391,6 @@ fn build_debug_info(app: &App) -> Paragraph<'_> {
 #[cfg(test)]
 mod tests {
     use ratatui::{Terminal, backend::TestBackend};
-    use std::sync::{Arc, RwLock};
 
     use super::*;
     use crate::program::Program;
@@ -423,7 +413,7 @@ mod tests {
     fn highlights_instruction_after_wide_character() {
         let program = Program::parse("+\r\nあ+後".into()).unwrap();
         let vm = crate::interpreter::Interpreter::new(program, b"", 1, false).unwrap();
-        let mut app = App::new(vm, Arc::new(RwLock::new(Speed::Normal)), false);
+        let mut app = App::new(vm, false);
         app.interpreter.step().unwrap();
         app.state = State::Paused;
         let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();

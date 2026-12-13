@@ -32,7 +32,7 @@ Moving off the tape or writing more than 16 MiB of output stops execution.
 
 ## Playback
 
-Press Space to play, pause, or replay a finished program. Right pauses and runs one instruction. Press `r` to reset, Esc to pause, and `q` or Ctrl+C to quit.
+Press Space to play, pause, or replay a finished program. Right pauses and runs one instruction. Up and Down select 4, 16 (default), 48, or 160 instructions per second. Press `r` to reset, Esc to pause, and `q` or Ctrl+C to quit.
 
 To edit input before playback, select Input with Tab and press `e`. Esc applies the text and returns to playback controls.
 

@@ -1,8 +1,8 @@
 mod history;
 
 use std::{
-    sync::{Arc, RwLock, mpsc},
-    time::Duration,
+    io,
+    time::{Duration, Instant},
 };
 
 use history::History;
@@ -16,7 +16,7 @@ use ratatui::{
 use tui_input::{Input, backend::crossterm::EventHandler};
 
 use crate::{
-    event::AppEvent,
+    event::{self, Clock, Speed},
     interpreter::{Interpreter, RuntimeError, StepEvent},
     ui,
 };
@@ -81,27 +81,6 @@ impl SelectItem {
     }
 }
 
-#[zero_indexed_enum]
-enum Speed {
-    VerySlow,
-    Slow,
-    Normal,
-    Fast,
-    VeryFast,
-}
-
-impl Speed {
-    pub fn sleep_duration(&self) -> Duration {
-        match self {
-            Speed::VerySlow => Duration::from_millis(500),
-            Speed::Slow => Duration::from_millis(200),
-            Speed::Normal => Duration::from_millis(100),
-            Speed::Fast => Duration::from_millis(50),
-            Speed::VeryFast => Duration::from_millis(20),
-        }
-    }
-}
-
 pub struct App {
     pub state: State,
     pub edit_state: EditState,
@@ -110,13 +89,13 @@ pub struct App {
     pub input_input: Input,
     pub interpreter: Interpreter,
     history: History,
-    pub speed: Arc<RwLock<Speed>>,
+    pub speed: Speed,
     pub debug: bool,
     quit: bool,
 }
 
 impl App {
-    pub fn new(interpreter: Interpreter, speed: Arc<RwLock<Speed>>, debug: bool) -> App {
+    pub fn new(interpreter: Interpreter, debug: bool) -> App {
         let input_input = Input::default();
 
         App {
@@ -127,41 +106,64 @@ impl App {
             input_input,
             interpreter,
             history: History::default(),
-            speed,
+            speed: Speed::default(),
             debug,
             quit: false,
         }
     }
 
-    pub fn start<B: Backend>(
+    pub fn start<B: Backend<Error = io::Error>>(
         &mut self,
         terminal: &mut Terminal<B>,
-        rx: mpsc::Receiver<AppEvent>,
-    ) -> Result<(), B::Error> {
-        while !self.quit {
-            terminal.draw(|f| ui::render(f, self))?;
+    ) -> io::Result<()> {
+        self.run(Instant::now, event::wait, |app| {
+            terminal.draw(|frame| ui::render(frame, app))?;
+            Ok(())
+        })
+    }
 
-            match rx.recv().unwrap() {
-                AppEvent::Key(key) => {
+    fn run(
+        &mut self,
+        now: impl Fn() -> Instant,
+        mut wait: impl FnMut(Option<Duration>) -> io::Result<Option<Event>>,
+        mut draw: impl FnMut(&Self) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let mut clock = Clock::new(now(), 30);
+        draw(self)?;
+        clock.drawn(now());
+        loop {
+            let running = self.state == State::Running;
+            let speed = self.speed;
+            let timeout = running.then(|| clock.timeout(now(), speed));
+            let mut redraw = match wait(timeout)? {
+                Some(Event::Key(key)) if key.kind != KeyEventKind::Release => {
                     self.handle_key_event(key);
+                    if self.quit {
+                        return Ok(());
+                    }
+                    true
                 }
-                AppEvent::Resize(w, h) => {
-                    self.handle_resize(w, h);
-                }
-                AppEvent::Tick => {
-                    self.handle_tick();
-                }
+                Some(Event::Resize(..)) => true,
+                _ => false,
+            };
+            let time = now();
+            if running != (self.state == State::Running) || speed != self.speed {
+                clock.restart(time);
+            }
+            if self.state == State::Running && clock.step_due(time, self.speed) {
+                self.advance(State::Running);
+                redraw |= self.state != State::Running;
+            }
+            if redraw || clock.frame_due(time) {
+                draw(self)?;
+                clock.drawn(time);
             }
         }
-        Ok(())
     }
 
     fn handle_key_event(&mut self, key: KeyEvent) {
         use ratatui as ratatui_crossterm;
 
-        if key.kind == KeyEventKind::Release {
-            return;
-        }
         if self.edit_state == EditState::EditInput {
             match key {
                 key_code_char!('c', Ctrl) => {
@@ -184,6 +186,8 @@ impl App {
             key_code_char!('q') | key_code_char!('c', Ctrl) => self.quit = true,
             key_code!(KeyCode::Esc) => self.pause(),
             key_code_char!(' ') => self.toggle_playback(),
+            key_code!(KeyCode::Up) => self.speed.faster(),
+            key_code!(KeyCode::Down) => self.speed.slower(),
             key_code!(KeyCode::Right) => self.step_forward(),
             key_code_char!('r') => self.reset(),
             key_code_char!('n', Ctrl) | key_code!(KeyCode::Tab) => {
@@ -199,10 +203,7 @@ impl App {
                         self.source_scroll_offset += 1;
                     }
                 }
-                SelectItem::Speed => {
-                    let mut s = self.speed.write().unwrap();
-                    *s = s.next();
-                }
+                SelectItem::Speed => self.speed.faster(),
                 _ => {}
             },
             key_code_char!('k') => match self.selected {
@@ -211,10 +212,7 @@ impl App {
                         self.source_scroll_offset = self.source_scroll_offset.saturating_sub(1);
                     }
                 }
-                SelectItem::Speed => {
-                    let mut s = self.speed.write().unwrap();
-                    *s = s.prev();
-                }
+                SelectItem::Speed => self.speed.slower(),
                 _ => {}
             },
             key_code_char!('e') => {
@@ -274,14 +272,6 @@ impl App {
         } else {
             SelectItem::Start
         };
-    }
-
-    fn handle_resize(&mut self, _w: u16, _h: u16) {}
-
-    fn handle_tick(&mut self) {
-        if self.state == State::Running {
-            self.advance(State::Running);
-        }
     }
 
     fn advance(&mut self, active: State) {
@@ -353,7 +343,7 @@ mod tests {
     fn test_app(source: &str) -> App {
         let program = Program::parse(source.into()).unwrap();
         let vm = Interpreter::new(program, b"", 1, false).unwrap();
-        App::new(vm, Arc::new(RwLock::new(Speed::Normal)), false)
+        App::new(vm, false)
     }
 
     fn press(app: &mut App, key: KeyCode) {
@@ -447,7 +437,7 @@ mod tests {
     fn undo_after_an_error_only_reverts_the_last_success() {
         let mut app = test_app("+>");
         app.advance(State::Running);
-        app.handle_tick();
+        app.advance(State::Running);
         assert!(matches!(app.state, State::Error(_)));
         assert_eq!(app.history.recent().count(), 1);
         assert_eq!(app.step_back().unwrap().pc_before, 0);
@@ -481,7 +471,7 @@ mod tests {
     fn first_output_disappears_and_returns_once_on_replay() {
         let program = Program::parse(std::fs::read_to_string("bf/termbf.bf").unwrap()).unwrap();
         let vm = Interpreter::new(program, b"", 8, false).unwrap();
-        let mut app = App::new(vm, Arc::new(RwLock::new(Speed::Normal)), false);
+        let mut app = App::new(vm, false);
         for _ in 0..714 {
             app.advance(State::Paused);
         }
@@ -502,7 +492,7 @@ mod tests {
     fn sample_displays_current_address_and_output_byte_count() {
         let program = Program::parse(std::fs::read_to_string("bf/termbf.bf").unwrap()).unwrap();
         let vm = Interpreter::new(program, b"", DEFAULT_CELLS, false).unwrap();
-        let mut app = App::new(vm, Arc::new(RwLock::new(Speed::Normal)), false);
+        let mut app = App::new(vm, false);
         for (step, ptr, output) in [
             (715, 6, "t"),
             (741, 5, "termbf"),
@@ -525,7 +515,7 @@ mod tests {
     fn edited_utf8_input_survives_reset_and_replay() {
         let program = Program::parse(",.,.,.".into()).unwrap();
         let vm = Interpreter::new(program, b"", 1, true).unwrap();
-        let mut app = App::new(vm, Arc::new(RwLock::new(Speed::Normal)), false);
+        let mut app = App::new(vm, false);
         for key in [
             KeyCode::Tab,
             KeyCode::Char('e'),
@@ -536,13 +526,13 @@ mod tests {
         }
         for _ in 0..2 {
             app.handle_key_event(KeyEvent::from(KeyCode::Char(' ')));
-            app.handle_tick();
-            app.handle_tick();
+            app.advance(State::Running);
+            app.advance(State::Running);
             let view = screen(&app, 80, 24);
             assert!(view.contains(r"\x81\x82"));
             assert!(view.contains(r"\xE3"));
             for _ in 0..4 {
-                app.handle_tick();
+                app.advance(State::Running);
             }
             assert_eq!(app.interpreter.output(), "あ".as_bytes());
             assert_eq!(app.history.recent().count(), 6);
@@ -566,18 +556,17 @@ mod tests {
         for auto in [false, true] {
             let program = Program::parse("+\nあ>".into()).unwrap();
             let vm = Interpreter::new(program, b"", 1, false).unwrap();
-            let mut app = App::new(vm, Arc::new(RwLock::new(Speed::Normal)), false);
+            let mut app = App::new(vm, false);
             let enter = KeyEvent::from(KeyCode::Enter);
             if auto {
                 app.handle_key_event(KeyEvent::from(KeyCode::Char(' ')));
-                app.handle_tick();
-                app.handle_tick();
+                app.advance(State::Running);
+                app.advance(State::Running);
             } else {
                 app.selected = SelectItem::Step;
                 app.handle_key_event(enter);
                 app.handle_key_event(enter);
             }
-            app.handle_tick();
             assert!(matches!(app.state, State::Error(_)));
             assert_eq!(app.selected, SelectItem::Reset);
             assert_eq!(app.interpreter.total_step_count(), 1);

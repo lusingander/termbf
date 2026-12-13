@@ -5,15 +5,9 @@ mod program;
 mod ui;
 mod widget;
 
-use std::{
-    fs::File,
-    io::Read,
-    sync::{Arc, RwLock},
-};
+use std::{fs::File, io::Read};
 
-use app::Speed;
 use clap::Parser;
-use ratatui::{Terminal, backend::Backend};
 
 use crate::{
     app::App,
@@ -45,16 +39,6 @@ struct Args {
     debug: bool,
 }
 
-fn run<B: Backend>(
-    terminal: &mut Terminal<B>,
-    interpreter: Interpreter,
-    debug: bool,
-) -> Result<(), B::Error> {
-    let speed = Arc::new(RwLock::new(Speed::Normal));
-    let (_, rx) = event::new(speed.clone());
-    App::new(interpreter, speed, debug).start(terminal, rx)
-}
-
 fn read_source_file(file: &str) -> std::io::Result<String> {
     let mut f = File::open(file)?;
     let mut source = String::new();
@@ -76,7 +60,7 @@ fn main() -> std::io::Result<()> {
             std::process::exit(1);
         });
     let mut terminal = ratatui::init();
-    let ret = run(&mut terminal, interpreter, args.debug);
+    let ret = App::new(interpreter, args.debug).start(&mut terminal);
 
     ratatui::restore();
     ret
