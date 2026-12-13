@@ -278,7 +278,75 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::program::Program;
+    use crate::{interpreter::DEFAULT_CELLS, program::Program};
+    use ratatui::backend::TestBackend;
+
+    fn screen(app: &App, width: u16, height: u16) -> String {
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        terminal.draw(|frame| ui::render(frame, app)).unwrap();
+        terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect()
+    }
+
+    #[test]
+    fn sample_displays_current_address_and_output_byte_count() {
+        let program = Program::parse(std::fs::read_to_string("bf/termbf.bf").unwrap()).unwrap();
+        let vm = Interpreter::new(program, b"", DEFAULT_CELLS, false).unwrap();
+        let mut app = App::new(vm, Arc::new(RwLock::new(Speed::Normal)), false);
+        for (step, ptr, output) in [
+            (715, 6, "t"),
+            (741, 5, "termbf"),
+            (959, 6, "termbf - Terminal Brainf*ck visualizer"),
+        ] {
+            for _ in app.interpreter.total_step_count()..step {
+                app.advance(State::Play);
+            }
+            for (width, height) in [(80, 24), (120, 40)] {
+                let view = screen(&app, width, height);
+                assert!(view.contains(&format!("Memory @{ptr} (30000 cells)")));
+                assert!(view.contains(&format!("Output ({} B)", output.len())));
+                assert!(view.contains(&format!("│ {output} ")));
+            }
+        }
+        assert_eq!(app.state, State::Stop);
+        assert!(app.error.is_none());
+    }
+
+    #[test]
+    fn edited_utf8_input_survives_reset_and_replay() {
+        let program = Program::parse(",.,.,.".into()).unwrap();
+        let vm = Interpreter::new(program, b"", 1, true).unwrap();
+        let mut app = App::new(vm, Arc::new(RwLock::new(Speed::Normal)), false);
+        for key in [
+            KeyCode::Tab,
+            KeyCode::Char('e'),
+            KeyCode::Char('あ'),
+            KeyCode::Esc,
+        ] {
+            app.handle_key_event(KeyEvent::from(key));
+        }
+        for _ in 0..2 {
+            app.handle_key_event(KeyEvent::from(KeyCode::Char(' ')));
+            app.handle_tick();
+            app.handle_tick();
+            let view = screen(&app, 80, 24);
+            assert!(view.contains(r"\x81\x82"));
+            assert!(view.contains(r"\xE3"));
+            for _ in 0..4 {
+                app.handle_tick();
+            }
+            assert_eq!(app.interpreter.output(), "あ".as_bytes());
+            assert_eq!(app.state, State::Stop);
+            app.handle_key_event(KeyEvent::from(KeyCode::Enter));
+            assert_eq!(app.interpreter.unread_input(), "あ".as_bytes());
+            assert!(app.interpreter.output().is_empty());
+        }
+    }
 
     #[test]
     fn manual_and_auto_errors_stop_at_the_same_instruction_until_reset() {
@@ -305,6 +373,7 @@ mod tests {
             assert_eq!(app.selected, SelectItem::Reset);
             assert_eq!(app.interpreter.total_step_count(), 1);
             assert_eq!(app.interpreter.memory(), &[1]);
+            assert!(screen(&app, 80, 24).contains("ERROR 2:2: past right end of tape"));
             app.handle_key_event(enter);
             assert!(app.error.is_none());
             assert_eq!(app.interpreter.memory(), &[0]);
