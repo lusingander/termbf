@@ -206,7 +206,8 @@ fn byte_text(bytes: &[u8], width: usize, tail: bool) -> String {
     use std::fmt::Write;
 
     // Bound work per frame even for a long-running output loop.
-    let budget = width * 4;
+    // Leave room for multi-scalar clusters such as joined emoji near the edge.
+    let budget = width * 4 + 64;
     let bytes = if tail {
         &bytes[bytes.len().saturating_sub(budget)..]
     } else {
@@ -455,6 +456,9 @@ mod tests {
         assert_eq!(byte_text("あb".as_bytes(), 2, false), "あ");
         assert_eq!(byte_text("ae\u{301}".as_bytes(), 1, true), "e\u{301}");
         assert_eq!(byte_text(b"abc", 0, true), "");
+        for tail in [true, false] {
+            assert_eq!(byte_text("👩‍💻".as_bytes(), 2, tail), "👩‍💻");
+        }
     }
 
     #[test]

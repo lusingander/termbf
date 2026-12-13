@@ -27,7 +27,7 @@ Options:
   -V, --version        Print version
 
 Input is UTF-8. Each comma reads one byte (zero at EOF). Each dot writes one byte.
-Execution stops at either tape boundary or if output would exceed 16 MiB.
+Moving off the tape or writing more than 16 MiB of output stops execution.
 ```
 
 ## Brainf\*ck interpreter specification

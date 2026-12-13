@@ -25,7 +25,7 @@ use crate::{
 #[derive(Parser)]
 #[command(
     version,
-    after_help = "Input is UTF-8. Each comma reads one byte (zero at EOF). Each dot writes one byte.\nExecution stops at either tape boundary or if output would exceed 16 MiB."
+    after_help = "Input is UTF-8. Each comma reads one byte (zero at EOF). Each dot writes one byte.\nMoving off the tape or writing more than 16 MiB of output stops execution."
 )]
 struct Args {
     /// brainf*ck source code file
