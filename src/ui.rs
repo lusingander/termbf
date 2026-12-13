@@ -379,3 +379,29 @@ fn build_debug_info(app: &App) -> Paragraph<'_> {
         .style(Style::default().fg(DISABLED_COLOR))
         .block(Block::default().padding(Padding::horizontal(1)))
 }
+
+#[cfg(test)]
+mod tests {
+    use ratatui::{Terminal, backend::TestBackend};
+    use std::sync::{Arc, RwLock};
+
+    use super::*;
+    use crate::program::Program;
+
+    #[test]
+    fn highlights_instruction_after_wide_character() {
+        let program = Program::parse("+\r\nあ+後".into()).unwrap();
+        let mut app = App::new(program, Arc::new(RwLock::new(Speed::Normal)), false);
+        app.interpreter.step();
+        app.state = State::Play;
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        terminal
+            .draw(|frame| frame.render_widget(Paragraph::new(source_text(&app)), frame.area()))
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        assert_eq!(buffer[(2, 1)].symbol(), "+");
+        assert_eq!(buffer[(2, 1)].fg, APP_COLOR);
+        assert_eq!(buffer[(3, 1)].symbol(), "後");
+        assert_eq!(buffer[(3, 1)].fg, DEFAULT_COLOR);
+    }
+}
