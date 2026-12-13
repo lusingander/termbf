@@ -584,3 +584,49 @@ fn echo_transfers_leave_input_position_and_eof_intact() {
     assert_eq!(app.motion.iter().count(), 0);
     assert!(screen(&app, 120, 40).contains("Rust"));
 }
+
+#[test]
+fn pointer_trail_moves_without_changing_the_committed_address() {
+    let vm = Interpreter::new(
+        Program::parse("><".into()).unwrap(),
+        b"",
+        DEFAULT_CELLS,
+        false,
+    )
+    .unwrap();
+    let mut app = App::new(vm, false);
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    for (from, to) in [(0, 1), (1, 0)] {
+        app.advance(State::Paused);
+        let window = app.tape_window(80);
+        let x = window.center(from).unwrap();
+        terminal.draw(|f| ui::render(f, &app)).unwrap();
+        assert_eq!(
+            terminal.backend().buffer()[(x, 12)].bg,
+            ratatui::style::Color::Rgb(86, 186, 202)
+        );
+        app.motion.elapse(Duration::from_millis(60));
+        terminal.draw(|f| ui::render(f, &app)).unwrap();
+        let buf = terminal.backend().buffer();
+        assert_eq!(buf[(x, 12)].bg, ratatui::style::Color::Rgb(13, 19, 27));
+        assert_eq!(app.interpreter.current_ptr(), to);
+        assert_eq!(
+            buf[(window.center(to).unwrap(), 13)].symbol(),
+            to.to_string()
+        );
+    }
+}
+
+#[test]
+fn a_taken_branch_sweeps_the_scope_without_moving_the_source_cursor() {
+    let mut app = test_app("[+++]+");
+    app.advance(State::Paused);
+    app.motion.elapse(Duration::from_millis(110));
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    terminal.draw(|f| ui::render(f, &app)).unwrap();
+    let buf = terminal.backend().buffer();
+    assert_eq!(buf[(4, 1)].bg, ratatui::style::Color::Yellow);
+    assert_ne!(buf[(5, 1)].bg, buf[(6, 1)].bg);
+    assert_eq!(buf[(5, 1)].bg, buf[(7, 1)].bg);
+    assert_eq!(app.interpreter.total_step_count(), 1);
+}
