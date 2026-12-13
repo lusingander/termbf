@@ -1,4 +1,6 @@
+mod output;
 mod source;
+pub use output::OutputView;
 
 use ratatui::{
     Frame,
@@ -75,6 +77,10 @@ impl Layout {
     }
 }
 
+pub fn output_height(size: Size, app: &App) -> u16 {
+    Layout::new(size, app).output.height
+}
+
 pub fn render(f: &mut Frame, app: &App) {
     let area = f.area();
     if too_small(area.as_size()) {
@@ -108,11 +114,20 @@ pub fn render(f: &mut Frame, app: &App) {
     band(
         f,
         parts.output_title,
-        "OUTPUT",
+        if app.output.following() {
+            "OUTPUT"
+        } else {
+            "OUTPUT ↑"
+        },
         &format!("{} B", vm.output().len()),
     );
-    let text = byte_text(vm.output(), usize::from(area.width - 2), true);
-    f.render_widget(Line::from(format!(" {text}")), parts.output);
+    for (row, text) in parts
+        .output
+        .rows()
+        .zip(app.output.lines(vm.output(), parts.output.height))
+    {
+        f.render_widget(Line::from(text), row);
+    }
     if parts.debug.height > 0 {
         f.render_widget(
             Line::from(format!(
@@ -267,7 +282,10 @@ fn render_input(f: &mut Frame, area: Rect, app: &App) {
         spans.push(Span::styled(prefix, MUTED));
         if let Some(byte) = unread.first() {
             spans.push(Span::styled(format!("{byte:02X} "), Color::Yellow));
-            spans.push(Span::raw(byte_text(unread, room.saturating_sub(3), false)));
+            spans.push(Span::raw(output::input_preview(
+                unread,
+                room.saturating_sub(3),
+            )));
         } else {
             spans.push(Span::styled("EOF → 00", Color::Yellow));
         }
@@ -289,6 +307,12 @@ fn help(app: &App, width: u16) -> String {
     if app.state == State::Ready {
         hints.push("i input");
     }
+    if !app.output.following() {
+        hints.insert(0, "End tail");
+    }
+    if !app.interpreter.output().is_empty() {
+        hints.push("PgUp/Dn");
+    }
     let mut text = String::from(" ");
     for hint in hints {
         if text.width() + hint.width() + 8 <= usize::from(width) {
@@ -300,82 +324,12 @@ fn help(app: &App, width: u16) -> String {
     text
 }
 
-// Keep escapes and graphemes whole when clipping the unread head or output tail.
-fn byte_text(bytes: &[u8], width: usize, tail: bool) -> String {
-    use std::fmt::Write;
-
-    // Bound work per frame even for a long-running output loop.
-    // Leave room for multi-scalar clusters such as joined emoji near the edge.
-    let budget = width * 4 + 64;
-    let bytes = if tail {
-        &bytes[bytes.len().saturating_sub(budget)..]
-    } else {
-        &bytes[..bytes.len().min(budget)]
-    };
-    let mut text = String::new();
-    let mut spans = Vec::new();
-    for chunk in bytes.utf8_chunks() {
-        for grapheme in chunk.valid().graphemes(true) {
-            let start = text.len();
-            let columns = if grapheme.chars().any(char::is_control) {
-                for byte in grapheme.bytes() {
-                    write!(text, "\\x{byte:02X}").unwrap();
-                }
-                text.len() - start
-            } else {
-                text.push_str(grapheme);
-                grapheme.width()
-            };
-            spans.push((start, columns));
-        }
-        for byte in chunk.invalid() {
-            spans.push((text.len(), 4));
-            write!(text, "\\x{byte:02X}").unwrap();
-        }
-    }
-    let mut remaining = width;
-    if tail {
-        let mut start = text.len();
-        for (offset, columns) in spans.into_iter().rev() {
-            if columns > remaining {
-                break;
-            }
-            remaining -= columns;
-            start = offset;
-        }
-        text.drain(..start);
-    } else {
-        for (offset, columns) in spans {
-            if columns > remaining {
-                text.truncate(offset);
-                break;
-            }
-            remaining -= columns;
-        }
-    }
-    text
-}
-
 #[cfg(test)]
 mod tests {
     use ratatui::{Terminal, backend::TestBackend};
 
     use super::*;
     use crate::program::Program;
-
-    #[test]
-    fn byte_views_keep_controls_and_incomplete_utf8_visible() {
-        assert_eq!(byte_text(b"\x00\x1b\xff", 12, true), r"\x00\x1B\xFF");
-        assert_eq!(byte_text(&[0xe3, 0x81], 8, true), r"\xE3\x81");
-        assert_eq!(byte_text(&[0x81, 0x82], 8, false), r"\x81\x82");
-        assert_eq!(byte_text("aあ".as_bytes(), 2, true), "あ");
-        assert_eq!(byte_text("あb".as_bytes(), 2, false), "あ");
-        assert_eq!(byte_text("ae\u{301}".as_bytes(), 1, true), "e\u{301}");
-        assert_eq!(byte_text(b"abc", 0, true), "");
-        for tail in [true, false] {
-            assert_eq!(byte_text("👩‍💻".as_bytes(), 2, tail), "👩‍💻");
-        }
-    }
 
     #[test]
     fn highlights_instruction_after_wide_character() {

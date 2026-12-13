@@ -17,7 +17,7 @@ use tui_input::{Input, backend::crossterm::EventHandler};
 
 use crate::{
     event::{self, Clock, Speed},
-    interpreter::{Interpreter, RuntimeError, StepEvent},
+    interpreter::{Change, Interpreter, RuntimeError, StepEvent},
     ui,
     widget::memory::TapeWindow,
 };
@@ -55,6 +55,7 @@ pub struct App {
     pub reads_input: bool,
     pub input_input: Input,
     pub interpreter: Interpreter,
+    pub output: ui::OutputView,
     history: History,
     pub speed: Speed,
     pub debug: bool,
@@ -78,6 +79,7 @@ impl App {
                 .any(|i| i.op == crate::program::Op::Input),
             input_input,
             interpreter,
+            output: ui::OutputView::new(),
             history: History::default(),
             speed: Speed::default(),
             debug,
@@ -159,6 +161,7 @@ impl App {
             self.pause();
         } else {
             self.tape_base = self.tape_window(size.width).base;
+            self.output.update(self.interpreter.output(), size.width);
         }
     }
 
@@ -193,6 +196,13 @@ impl App {
             key_code_char!(' ') => self.toggle_playback(),
             key_code!(KeyCode::Up) => self.speed.faster(),
             key_code!(KeyCode::Down) => self.speed.slower(),
+            key_code!(KeyCode::PageUp | KeyCode::PageDown) => {
+                self.output.page(
+                    ui::output_height(self.size, self),
+                    key.code == KeyCode::PageDown,
+                );
+            }
+            key_code!(KeyCode::End) => self.output.end(),
             key_code!(KeyCode::Right) => self.step_forward(),
             key_code_char!('r') => self.reset(),
             key_code!(KeyCode::Tab | KeyCode::BackTab) if self.state == State::Ready => {
@@ -249,6 +259,10 @@ impl App {
                 if event.ptr_before != event.ptr_after {
                     self.tape_base = self.tape_window(self.size.width).base;
                 }
+                if matches!(event.change, Change::Output { .. }) {
+                    self.output
+                        .update(self.interpreter.output(), self.size.width);
+                }
                 self.history.record(event);
                 if !self.interpreter.end() {
                     self.state = active;
@@ -274,6 +288,10 @@ impl App {
             }
         })?;
         self.interpreter.undo(event);
+        if matches!(event.change, Change::Output { .. }) {
+            self.output
+                .update(self.interpreter.output(), self.size.width);
+        }
         self.tape_base = self.tape_window(self.size.width).base;
         self.state = if self.interpreter.total_step_count() == 0 {
             State::Ready
@@ -286,6 +304,7 @@ impl App {
     fn reset(&mut self) {
         self.edit_state = EditState::None;
         self.tape_base = 0;
+        self.output = ui::OutputView::new();
         self.history.reset();
         self.interpreter.reset();
         self.state = State::initial(&self.interpreter);

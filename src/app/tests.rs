@@ -285,3 +285,66 @@ fn follows_executed_instructions_and_prioritizes_the_error_on_long_lines() {
         }
     }
 }
+
+#[test]
+fn paging_pins_old_output_until_end_or_reset() {
+    let mut app = test_app(&",.".repeat(20));
+    app.interpreter.set_input(b"1\n2\n3\n4\n5\n6\n7\n8\n9\n");
+    app.resize(Size::new(40, 10));
+    for _ in 0..24 {
+        press(&mut app, KeyCode::Right);
+    }
+    let rows = |app: &App| app.output.lines(app.interpreter.output(), 2);
+    assert_eq!(rows(&app), [" 6", " "]);
+    press(&mut app, KeyCode::PageUp);
+    assert_eq!(rows(&app), [" 4", " 5"]);
+    for _ in 0..8 {
+        press(&mut app, KeyCode::Right);
+    }
+    assert_eq!(rows(&app), [" 4", " 5"]);
+    app.resize(Size::new(48, 10));
+    assert_eq!(rows(&app), [" 4", " 5"]);
+    press(&mut app, KeyCode::PageDown);
+    assert_eq!(rows(&app), [" 6", " 7"]);
+    press(&mut app, KeyCode::End);
+    assert_eq!(rows(&app), [" 8", " "]);
+    press(&mut app, KeyCode::PageUp);
+    press(&mut app, KeyCode::Char('r'));
+    assert!(app.output.following());
+    assert_eq!(rows(&app), [" "]);
+}
+
+#[test]
+fn tiny_and_compact_layouts_fit_even_while_editing() {
+    let mut app = test_app(",.");
+    press(&mut app, KeyCode::Char('i'));
+    app.input_input = Input::new("あ👩‍💻e\u{301}".repeat(40));
+    for (width, height) in [
+        (0, 0),
+        (0, 8),
+        (1, 1),
+        (3, 10),
+        (23, 8),
+        (24, 7),
+        (24, 8),
+        (40, 10),
+        (60, 18),
+        (80, 24),
+        (120, 40),
+    ] {
+        app.resize(Size::new(width, height));
+        let view = screen(&app, width, height);
+        if width >= 24 && height >= 8 {
+            assert!(view.contains("EDIT"));
+            assert!(view.contains("OUTPUT"));
+            assert!(view.contains("Esc apply"));
+        } else if width > 0 && height > 0 {
+            assert!(view.starts_with('q'));
+        }
+    }
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(
+        app.interpreter.unread_input(),
+        app.input_input.value().as_bytes()
+    );
+}

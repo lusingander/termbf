@@ -36,11 +36,15 @@ Press Space to play, pause, or replay a finished program. Right pauses and runs 
 
 To edit input before playback, press `i` or select Input with Tab and press `e`. Esc applies the text and returns to playback controls.
 
+The highlighted instruction is the first command before playback, the last executed command during playback, or the failing command on error. The tape shows decimal addresses and hexadecimal values. The detail row shows the current cell and the last operation.
+
+Use Page Up and Page Down to review output. End follows the latest output again. If the terminal shrinks below 24 columns or 8 rows, playback pauses. Enlarge it and press Space to resume.
+
 ## Brainf\*ck interpreter specification
 
 - Each `,` reads one byte of UTF-8 input. At EOF it writes zero without advancing the input position.
 - Each `.` appends one byte. Output is limited to 16 MiB. The next write stops execution and preserves all previous bytes.
-- Input shows unread bytes and Output shows the most recent bytes. The single-line views display control bytes and incomplete or invalid UTF-8 as `\xHH`. For example, three reads and writes of `あ` produce `E3 81 82` and the display shows `あ` once all three bytes arrive.
+- Input shows unread bytes and Output shows the most recent bytes. Output wraps and starts a new line on LF. Other control bytes and incomplete or invalid UTF-8 appear as `\xHH`. For example, three reads and writes of `あ` produce `E3 81 82` and the display shows `あ` once all three bytes arrive.
 - The tape starts with 30,000 zeroed byte cells by default. Use `--cells N` to choose a size from 1 to 16,777,216.
 - The pointer starts at address 0. Moving past either end always stops execution.
 - Cells wrap by default (`255 + 1 = 0` and `0 - 1 = 255`). Use `--strict` to stop on overflow or underflow.
