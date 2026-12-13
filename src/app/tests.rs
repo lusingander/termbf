@@ -632,3 +632,73 @@ fn a_taken_branch_sweeps_the_scope_without_moving_the_source_cursor() {
     assert_eq!(buf[(5, 1)].bg, buf[(7, 1)].bg);
     assert_eq!(app.interpreter.total_step_count(), 1);
 }
+
+#[test]
+fn intro_and_reset_can_be_interrupted_without_replaying_old_effects() {
+    let mut app = test_app("+.");
+    app.motion.transition(Scene::Intro);
+    assert!(!screen(&app, 80, 24).contains("termbf"));
+    press(&mut app, KeyCode::Char(' '));
+    assert!(matches!(app.motion.scene(), Some((Scene::Play, _))));
+    assert!(screen(&app, 80, 24).contains("termbf"));
+    press(&mut app, KeyCode::Char(' '));
+    assert!(matches!(app.motion.scene(), Some((Scene::Pause, _))));
+    press(&mut app, KeyCode::Right);
+    press(&mut app, KeyCode::Right);
+    assert!(matches!(app.motion.scene(), Some((Scene::Finish, _))));
+    assert_eq!(app.interpreter.output(), &[1]);
+    press(&mut app, KeyCode::Char('r'));
+    assert_eq!(app.state, State::Ready);
+    assert!(app.interpreter.output().is_empty());
+    assert_eq!(app.recent().count(), 0);
+    assert_eq!(screen(&app, 80, 24).chars().nth(12 * 80 + 40), Some('·'));
+    app.resize(Size::new(120, 40));
+    assert!(!app.motion.active());
+    assert_eq!(screen(&app, 120, 40), screen(&test_app("+."), 120, 40));
+    press(&mut app, KeyCode::Right);
+    press(&mut app, KeyCode::Char('r'));
+    press(&mut app, KeyCode::Right);
+    assert!(app.motion.scene().is_none());
+    assert_eq!(app.interpreter.total_step_count(), 1);
+}
+
+#[test]
+fn error_cell_stays_marked_after_fading_or_disabling_motion() {
+    for enabled in [true, false] {
+        let mut app = test_app(">");
+        if !enabled {
+            app.motion.toggle();
+        }
+        press(&mut app, KeyCode::Right);
+        assert!(matches!(app.state, State::Error(_)));
+        assert_eq!(app.motion.active(), enabled);
+        app.motion.elapse(Duration::from_millis(260));
+        assert!(!app.motion.active());
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|frame| ui::render(frame, &app)).unwrap();
+        let buf = terminal.backend().buffer();
+        assert_eq!(buf[(40, 14)].bg, ratatui::style::Color::Rgb(255, 102, 122));
+        assert_eq!(buf[(4, 1)].bg, ratatui::style::Color::Red);
+    }
+}
+
+#[test]
+fn completion_sweeps_once_and_restores_the_output_color() {
+    let mut app = test_app(",.");
+    app.interpreter.set_input(b"A");
+    press(&mut app, KeyCode::Right);
+    press(&mut app, KeyCode::Right);
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    app.motion.elapse(Duration::from_millis(330));
+    terminal.draw(|frame| ui::render(frame, &app)).unwrap();
+    let cell = &terminal.backend().buffer()[(1, 21)];
+    assert_eq!(cell.symbol(), "A");
+    let highlight = cell.fg;
+    app.motion.elapse(Duration::from_millis(220));
+    terminal.draw(|frame| ui::render(frame, &app)).unwrap();
+    let cell = &terminal.backend().buffer()[(1, 21)];
+    assert_eq!(cell.symbol(), "A");
+    assert_ne!(cell.fg, highlight);
+    assert_eq!(cell.fg, ratatui::style::Color::Rgb(81, 224, 197));
+    assert!(!app.motion.active());
+}
