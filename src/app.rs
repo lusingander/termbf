@@ -9,6 +9,7 @@ use std::{
 use history::History;
 pub(crate) use history::RECENT_LIMIT;
 use laurier::{key_code, key_code_char};
+pub(crate) use motion::Scene;
 use ratatui::{
     Terminal,
     backend::Backend,
@@ -102,6 +103,9 @@ impl App {
         terminal: &mut Terminal<B>,
     ) -> io::Result<()> {
         self.resize(terminal.size()?);
+        if self.size.width >= 40 && !ui::too_small(self.size) {
+            self.motion.transition(Scene::Intro);
+        }
         self.run(Instant::now, event::wait, |app| {
             terminal.draw(|frame| ui::render(frame, app))?;
             Ok(())
@@ -173,7 +177,6 @@ impl App {
     }
 
     fn resize(&mut self, size: Size) {
-        self.motion.clear();
         self.size = size;
         if ui::too_small(size) {
             self.pause();
@@ -181,6 +184,7 @@ impl App {
             self.tape_base = self.tape_window(size.width).base;
             self.output.update(self.interpreter.output(), size.width);
         }
+        self.motion.clear();
     }
 
     fn handle_key_event(&mut self, key: KeyEvent) {
@@ -189,6 +193,7 @@ impl App {
             return;
         }
 
+        self.motion.interrupt();
         if self.edit_state == EditState::EditInput {
             match key {
                 key_code_char!('c', Ctrl) => {
@@ -221,7 +226,7 @@ impl App {
             key_code!(KeyCode::End) => self.output.end(),
             key_code!(KeyCode::Right) => self.step_forward(),
             key_code_char!('a') => self.motion.toggle(),
-            key_code_char!('r') => self.reset(),
+            key_code_char!('r') => self.reset_playback(),
             key_code!(KeyCode::Tab | KeyCode::BackTab) if self.state == State::Ready => {
                 self.edit_state = if self.edit_state == EditState::InputFocused {
                     EditState::None
@@ -233,7 +238,7 @@ impl App {
                 self.edit_state = EditState::EditInput;
             }
             key_code!(KeyCode::Enter) if matches!(self.state, State::Done | State::Error(_)) => {
-                self.reset()
+                self.reset_playback()
             }
             _ => {}
         }
@@ -242,6 +247,7 @@ impl App {
     fn pause(&mut self) {
         if self.state == State::Running {
             self.state = State::Paused;
+            self.motion.transition(Scene::Pause);
         }
     }
 
@@ -259,6 +265,7 @@ impl App {
         }
         self.edit_state = EditState::None;
         self.state = State::Running;
+        self.motion.transition(Scene::Play);
     }
 
     fn step_forward(&mut self) {
@@ -266,7 +273,6 @@ impl App {
             return;
         }
         self.edit_state = EditState::None;
-        self.pause();
         self.advance(State::Paused);
     }
 
@@ -296,11 +302,17 @@ impl App {
             Err(err) => {
                 self.motion.clear();
                 self.state = State::Error(err);
+                self.motion.transition(Scene::Error);
                 return;
             }
             Ok(None) => {}
         }
         self.state = State::Done;
+        if self.interpreter.output().is_empty() {
+            self.motion.interrupt();
+        } else {
+            self.motion.transition(Scene::Finish);
+        }
     }
 
     #[cfg_attr(not(test), expect(dead_code))]
@@ -325,6 +337,19 @@ impl App {
             State::Paused
         };
         Ok(event)
+    }
+
+    fn reset_playback(&mut self) {
+        let scene = (self.motion.enabled() && self.interpreter.total_step_count() > 0).then(|| {
+            Scene::Reset {
+                window: self.tape_window(self.size.width),
+                trail: self.recent().map(|e| e.ptr_after).collect(),
+            }
+        });
+        self.reset();
+        if let Some(scene) = scene {
+            self.motion.transition(scene);
+        }
     }
 
     fn reset(&mut self) {

@@ -1,6 +1,6 @@
 use ratatui::{buffer::Buffer, style::Color};
 
-use super::{App, Change, Layout, MINT, PANEL};
+use super::{App, Change, Layout, MINT, PANEL, Scene, State};
 
 pub(super) fn blend(from: Color, to: Color, t: f32) -> Color {
     let (Color::Rgb(r, g, b), Color::Rgb(x, y, z)) = (from, to) else {
@@ -71,7 +71,7 @@ pub(super) fn tape(buf: &mut Buffer, parts: &Layout, app: &App) {
     }
 }
 
-const GOLD: Color = Color::Rgb(255, 220, 113);
+pub(super) const GOLD: Color = Color::Rgb(255, 220, 113);
 const CYAN: Color = Color::Rgb(86, 186, 202);
 
 pub(super) fn transfers(
@@ -140,5 +140,81 @@ pub(super) fn transfers(
                 cell.set_bg(blend(cell.bg, color, strength));
             }
         }
+    }
+}
+
+pub(super) fn transition(buf: &mut Buffer, parts: &Layout, app: &App) {
+    let window = app.tape_window(parts.tape.width);
+    let x = window.center(app.interpreter.current_ptr()).unwrap();
+    if matches!(app.state, State::Error(_)) {
+        let red = Color::Rgb(255, 102, 122);
+        let color = match app.motion.scene() {
+            Some((Scene::Error, t)) => blend(Color::Rgb(255, 210, 210), red, t),
+            _ => red,
+        };
+        for row in parts.tape.bottom() - 2..parts.tape.bottom() {
+            for col in x - 1..=x {
+                buf[(col, row)].set_bg(color);
+            }
+        }
+        return;
+    }
+    match app.motion.scene() {
+        Some((Scene::Play, t)) if !parts.trace.is_empty() => {
+            let y = parts.trace.bottom() - 1;
+            for edge in [0, parts.trace.width - 1] {
+                let head = x as f32 + (edge as f32 - x as f32) * (1. - t).powi(2);
+                for col in edge.min(x)..=edge.max(x) {
+                    let light = (1. - (head - col as f32).abs() / 5.).max(0.);
+                    if light > 0. {
+                        buf[(col, y)].set_bg(blend(PANEL, GOLD, light * 0.55));
+                    }
+                }
+            }
+        }
+        Some((Scene::Finish, t)) if !parts.banner.is_empty() || app.output.following() => {
+            let area = if parts.banner.is_empty() {
+                parts.output
+            } else {
+                parts.banner
+            };
+            let width = area
+                .rows()
+                .filter_map(|row| {
+                    (row.left()..row.right())
+                        .rev()
+                        .find(|&col| buf[(col, row.y)].symbol() != " ")
+                })
+                .max()
+                .unwrap_or(0);
+            let head = t * (width as f32 + 12.) - 6.;
+            for row in area.rows() {
+                for col in row.left()..row.right() {
+                    let cell = &mut buf[(col, row.y)];
+                    let strength = 1. - (col as f32 - head).abs() / 6.;
+                    if strength > 0. && cell.symbol() != " " {
+                        cell.set_fg(blend(cell.fg, GOLD, strength));
+                    }
+                }
+            }
+        }
+        Some((Scene::Reset { window, trail }, t)) => {
+            // Scatter only the old path. The new tape and output are already final.
+            for (i, &addr) in trail
+                .iter()
+                .take(usize::from(parts.trace.height) * 4)
+                .enumerate()
+            {
+                let Some(col) = window.center(addr) else {
+                    continue;
+                };
+                let lifetime = ((i * 37 + addr * 13 + 47) % 64 + 1) as f32 / 64.;
+                let y = parts.trace.bottom() - 1 - (i / 4) as u16;
+                if lifetime > t && col < parts.trace.width {
+                    buf[(col, y)].set_char('·').set_fg(blend(MINT, PANEL, t));
+                }
+            }
+        }
+        _ => {}
     }
 }

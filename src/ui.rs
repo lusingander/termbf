@@ -16,7 +16,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 use crate::{
-    app::{App, EditState, State},
+    app::{App, EditState, Scene, State},
     interpreter::Change,
     widget::memory::Memory,
 };
@@ -155,6 +155,7 @@ pub fn render(f: &mut Frame, app: &App) {
         f.render_widget(Line::from(text).fg(MINT), row);
     }
     glow::transfers(f.buffer_mut(), &parts, app, glyph, tail);
+    glow::transition(f.buffer_mut(), &parts, app);
     if parts.debug.height > 0 {
         f.render_widget(
             Line::from(format!(
@@ -203,6 +204,10 @@ fn render_header(f: &mut Frame, area: Rect, app: &App) {
     };
     let steps = app.interpreter.total_step_count();
     let speed = app.speed.rate();
+    let status_color = match app.motion.scene() {
+        Some((Scene::Pause, t)) => glow::blend(glow::GOLD, MINT, t),
+        _ => MINT,
+    };
     let right = if area.width >= 40 {
         format!("{status}   {steps} steps   {speed}/s ")
     } else {
@@ -212,10 +217,20 @@ fn render_header(f: &mut Frame, area: Rect, app: &App) {
     f.render_widget(
         Line::from(right)
             .right_aligned()
-            .style(Style::new().bg(PANEL).fg(MINT).bold()),
+            .style(Style::new().bg(PANEL).fg(status_color).bold()),
         area,
     );
     if left >= 11 {
+        if let Some((Scene::Intro, t)) = app.motion.scene()
+            && t < 0.8
+        {
+            let reach = (left - 2).min(25);
+            for (i, c) in "><+-.,[]".chars().enumerate() {
+                let dx = (f32::from(reach) * (i + 1) as f32 / 8. * (1. - t / 0.8).powi(2)) as u16;
+                f.buffer_mut()[(1 + dx, area.y)].set_char(c).set_fg(MINT);
+            }
+            return;
+        }
         let filename = if app.filename.width() + 13 <= usize::from(left) {
             app.filename.as_str()
         } else {

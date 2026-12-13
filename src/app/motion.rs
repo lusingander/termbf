@@ -18,10 +18,36 @@ impl Pulse {
     }
 }
 
+pub enum Scene {
+    Intro,
+    Play,
+    Pause,
+    Finish,
+    Error,
+    Reset {
+        window: crate::widget::memory::TapeWindow,
+        trail: Vec<usize>,
+    },
+}
+
+impl Scene {
+    fn duration(&self) -> Duration {
+        Duration::from_millis(match self {
+            Self::Intro => 360,
+            Self::Play => 180,
+            Self::Pause => 150,
+            Self::Finish => 550,
+            Self::Error => 260,
+            Self::Reset { .. } => 240,
+        })
+    }
+}
+
 #[derive(Default)]
 pub struct Motion {
     pulses: Vec<Pulse>,
     disabled: bool,
+    scene: Option<(Scene, Duration)>,
 }
 
 impl Motion {
@@ -35,7 +61,22 @@ impl Motion {
     }
 
     pub fn active(&self) -> bool {
-        !self.pulses.is_empty()
+        self.scene.is_some() || !self.pulses.is_empty()
+    }
+
+    pub fn transition(&mut self, scene: Scene) {
+        if self.enabled() {
+            self.scene = Some((scene, Duration::ZERO));
+        }
+    }
+
+    pub fn interrupt(&mut self) {
+        self.scene = None;
+    }
+
+    pub fn scene(&self) -> Option<(&Scene, f32)> {
+        let (scene, age) = self.scene.as_ref()?;
+        Some((scene, age.as_secs_f32() / scene.duration().as_secs_f32()))
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &Pulse> {
@@ -43,6 +84,7 @@ impl Motion {
     }
 
     pub fn clear(&mut self) {
+        self.interrupt();
         self.pulses.clear();
     }
 
@@ -54,6 +96,12 @@ impl Motion {
     }
 
     pub fn elapse(&mut self, elapsed: Duration) {
+        if let Some((scene, age)) = &mut self.scene {
+            *age += elapsed;
+            if *age >= scene.duration() {
+                self.scene = None;
+            }
+        }
         self.pulses.retain_mut(|pulse| {
             if !pulse.pending {
                 pulse.age += elapsed;

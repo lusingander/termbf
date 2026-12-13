@@ -50,13 +50,10 @@ fn input_preempts_due_loop_steps_and_paused_time_is_not_replayed() {
             (0, key(KeyCode::Char('q'))),
         ],
     );
-    let period = Some(Duration::from_micros(62_500));
     let frame = Some(Duration::from_secs(1) / 30);
     assert_eq!(
         waits,
-        [
-            None, period, frame, frame, frame, frame, None, period, frame
-        ]
+        [None, frame, frame, frame, frame, frame, None, frame, frame]
     );
     assert_eq!(
         frames,
