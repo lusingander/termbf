@@ -10,6 +10,17 @@ pub(super) fn blend(from: Color, to: Color, t: f32) -> Color {
     Color::Rgb(channel(r, x), channel(g, y), channel(b, z))
 }
 
+fn highlight_cell(buf: &mut Buffer, parts: &Layout, app: &App, x: u16, color: Color) {
+    let bottom = parts.tape.bottom() - 1;
+    for row in [bottom - 1, bottom] {
+        let decimal =
+            row == bottom && app.value_format == crate::widget::memory::ValueFormat::Decimal;
+        for col in x - 1..=x + u16::from(decimal) {
+            buf[(col, row)].set_bg(color);
+        }
+    }
+}
+
 pub(super) fn tape(buf: &mut Buffer, parts: &Layout, app: &App) {
     let window = app.tape_window(parts.tape.width);
     for pulse in app.motion.iter() {
@@ -64,11 +75,7 @@ pub(super) fn tape(buf: &mut Buffer, parts: &Layout, app: &App) {
             Change::Output { .. } => Color::Rgb(255, 250, 205),
         };
         let strength = if active { 1. - t } else { 0.35 * (1. - t) };
-        for row in parts.tape.bottom() - 2..parts.tape.bottom() {
-            for col in x - 1..=x {
-                buf[(col, row)].set_bg(blend(base, color, strength));
-            }
-        }
+        highlight_cell(buf, parts, app, x, blend(base, color, strength));
     }
 }
 
@@ -153,11 +160,7 @@ pub(super) fn transition(buf: &mut Buffer, parts: &Layout, app: &App) {
             Some((Scene::Error, t)) => blend(Color::Rgb(255, 210, 210), red, t),
             _ => red,
         };
-        for row in parts.tape.bottom() - 2..parts.tape.bottom() {
-            for col in x - 1..=x {
-                buf[(col, row)].set_bg(color);
-            }
-        }
+        highlight_cell(buf, parts, app, x, color);
         return;
     }
     match app.motion.scene() {

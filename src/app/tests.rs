@@ -891,3 +891,19 @@ fn bits_and_tape_agree_at_step_579_in_both_layouts() {
         assert!(app.recent().eq(&history));
     }
 }
+
+#[test]
+fn decimal_highlights_cover_all_three_digits_on_writes_and_errors() {
+    let mut app = test_app("->");
+    press(&mut app, KeyCode::Char('v'));
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    for _ in 0..2 {
+        press(&mut app, KeyCode::Right);
+        terminal.draw(|f| ui::render(f, &app)).unwrap();
+        let buf = terminal.backend().buffer();
+        let digits: String = (39..=41).map(|x| buf[(x, 14)].symbol()).collect();
+        assert_eq!(digits, "255");
+        assert_eq!(buf[(39, 14)].bg, buf[(41, 14)].bg);
+        assert_ne!(buf[(41, 14)].bg, buf[(42, 14)].bg);
+    }
+}
