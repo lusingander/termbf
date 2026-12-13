@@ -1,6 +1,7 @@
 mod app;
 mod event;
 mod interpreter;
+mod program;
 mod ui;
 mod widget;
 
@@ -14,7 +15,7 @@ use app::Speed;
 use clap::Parser;
 use ratatui::{Terminal, backend::Backend};
 
-use crate::app::App;
+use crate::{app::App, program::Program};
 
 /// termbf - Terminal Brainf*ck visualizer
 #[derive(Parser)]
@@ -31,12 +32,12 @@ struct Args {
 
 fn run<B: Backend>(
     terminal: &mut Terminal<B>,
-    source: String,
+    program: Program,
     debug: bool,
 ) -> Result<(), B::Error> {
     let speed = Arc::new(RwLock::new(Speed::Normal));
     let (_, rx) = event::new(speed.clone());
-    App::new(source, speed, debug).start(terminal, rx)
+    App::new(program, speed, debug).start(terminal, rx)
 }
 
 fn read_source_file(file: &str) -> std::io::Result<String> {
@@ -50,8 +51,12 @@ fn main() -> std::io::Result<()> {
     let args = Args::parse();
     let source = read_source_file(&args.source_file)?;
 
+    let program = Program::parse(source).unwrap_or_else(|err| {
+        eprintln!("{}:{err}", args.source_file);
+        std::process::exit(1);
+    });
     let mut terminal = ratatui::init();
-    let ret = run(&mut terminal, source, args.debug);
+    let ret = run(&mut terminal, program, args.debug);
 
     ratatui::restore();
     ret

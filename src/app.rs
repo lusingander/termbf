@@ -12,7 +12,7 @@ use ratatui::{
 };
 use tui_input::{Input, backend::crossterm::EventHandler};
 
-use crate::{event::AppEvent, interpreter::Interpreter, ui};
+use crate::{event::AppEvent, interpreter::Interpreter, program::Program, ui};
 
 #[zero_indexed_enum]
 enum State {
@@ -88,7 +88,6 @@ pub struct App {
     pub state: State,
     pub edit_state: EditState,
     pub selected: SelectItem,
-    pub source: Vec<String>,
     pub source_scroll_offset: usize,
     pub input_input: Input,
     pub interpreter: Interpreter,
@@ -98,15 +97,13 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(source: String, speed: Arc<RwLock<Speed>>, debug: bool) -> App {
+    pub fn new(program: Program, speed: Arc<RwLock<Speed>>, debug: bool) -> App {
         let input_input = Input::default();
-        let interpreter = Interpreter::new(&source, input_input.value());
-        let source = source.lines().map(|s| s.to_string()).collect();
+        let interpreter = Interpreter::new(program, input_input.value());
         App {
             state: State::Default,
             edit_state: EditState::None,
             selected: SelectItem::Source,
-            source,
             source_scroll_offset: 0,
             input_input,
             interpreter,
@@ -171,8 +168,9 @@ impl App {
             }
             key_code_char!('j') => match self.selected {
                 SelectItem::Source => {
-                    if self.source_scroll_offset < self.source.len() - 1 {
-                        self.source_scroll_offset = self.source_scroll_offset.saturating_add(1);
+                    let line_count = self.interpreter.program().lines().len();
+                    if self.source_scroll_offset + 1 < line_count {
+                        self.source_scroll_offset += 1;
                     }
                 }
                 SelectItem::Speed => {
@@ -269,7 +267,6 @@ impl App {
     }
 
     fn reset_interpreter(&mut self) {
-        let source = self.source.join("\n");
-        self.interpreter = Interpreter::new(&source, self.input_input.value())
+        self.interpreter.reset(self.input_input.value());
     }
 }

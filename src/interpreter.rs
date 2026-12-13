@@ -1,11 +1,10 @@
-use std::collections::HashMap;
+use crate::program::{Op, Position, Program};
 
 pub struct Interpreter {
     memory: Vec<u8>,
     ptr: u8,
 
-    tokens: Vec<Token>,
-    jump_map: HashMap<Token, usize>,
+    program: Program,
     cur: usize,
     input: String,
     output: String,
@@ -14,14 +13,11 @@ pub struct Interpreter {
 }
 
 impl Interpreter {
-    pub fn new(source: &str, input: &str) -> Interpreter {
-        let tokens = tokenize(source);
-        let jump_map = build_jump_map(&tokens);
+    pub fn new(program: Program, input: &str) -> Interpreter {
         Interpreter {
             memory: vec![0; u8::MAX as usize],
             ptr: 0,
-            tokens,
-            jump_map,
+            program,
             cur: 0,
             input: input.to_string(),
             output: String::new(),
@@ -53,158 +49,55 @@ impl Interpreter {
         self.step_count
     }
 
-    pub fn current_line_and_pos(&self) -> Option<(usize, usize)> {
-        self.current_token().map(|t| (t.line, t.pos))
+    pub fn program(&self) -> &Program {
+        &self.program
+    }
+
+    pub fn current_position(&self) -> Option<Position> {
+        self.program.instructions.get(self.cur).map(|i| i.position)
     }
 
     pub fn end(&self) -> bool {
-        self.cur >= self.tokens.len()
+        self.cur == self.program.instructions.len()
     }
 
     pub fn running(&self) -> bool {
-        self.cur > 0
+        self.step_count > 0
+    }
+
+    pub fn reset(&mut self, input: &str) {
+        self.memory.fill(0);
+        self.ptr = 0;
+        self.cur = 0;
+        self.input = input.to_owned();
+        self.output.clear();
+        self.step_count = 0;
     }
 
     pub fn step(&mut self) {
-        if let Some(token) = self.current_token() {
-            match token.tp {
-                TokenType::Plus => {
-                    let v = self.current_value();
-                    *v = v.checked_add(1).unwrap();
-                    self.cur += 1;
-                }
-                TokenType::Minus => {
-                    let v = self.current_value();
-                    *v = v.checked_sub(1).unwrap();
-                    self.cur += 1;
-                }
-                TokenType::RightAngle => {
-                    self.ptr = self.ptr.checked_add(1).unwrap();
-                    self.cur += 1;
-                }
-                TokenType::LeftAngle => {
-                    self.ptr = self.ptr.checked_sub(1).unwrap();
-                    self.cur += 1;
-                }
-                TokenType::LeftSquare => {
-                    let v = self.current_value();
-                    if *v == 0 {
-                        self.cur = self.jump_idx(&token);
-                    } else {
-                        self.cur += 1;
-                    }
-                }
-                TokenType::RightSquare => {
-                    let v = self.current_value();
-                    if *v != 0 {
-                        self.cur = self.jump_idx(&token);
-                    } else {
-                        self.cur += 1;
-                    }
-                }
-                TokenType::Dot => {
-                    let v = self.current_value();
-                    let c = *v as char;
-                    self.output.push(c);
-                    self.cur += 1;
-                }
-                TokenType::Comma => {
-                    let mut cs = self.input.chars();
-                    let c = cs.next().unwrap_or(0 as char); // EOF: 0
-                    self.input = cs.collect();
-                    let v = self.current_value();
-                    *v = c as u8;
-                    self.cur += 1;
-                }
+        let Some(instruction) = self.program.instructions.get(self.cur) else {
+            return;
+        };
+        let value = &mut self.memory[self.ptr as usize];
+        let mut next = self.cur + 1;
+        match instruction.op {
+            Op::Plus => *value = value.checked_add(1).unwrap(),
+            Op::Minus => *value = value.checked_sub(1).unwrap(),
+            Op::Right => self.ptr = self.ptr.checked_add(1).unwrap(),
+            Op::Left => self.ptr = self.ptr.checked_sub(1).unwrap(),
+            Op::Open(close) if *value == 0 => next = close + 1,
+            Op::Close(open) if *value != 0 => next = open + 1,
+            Op::Open(_) | Op::Close(_) => {}
+            Op::Output => self.output.push(*value as char),
+            Op::Input => {
+                let mut chars = self.input.chars();
+                *value = chars.next().unwrap_or_default() as u8;
+                self.input = chars.collect();
             }
         }
-
+        self.cur = next;
         self.step_count += 1;
     }
-
-    fn current_token(&self) -> Option<Token> {
-        self.tokens.get(self.cur).copied()
-    }
-
-    fn current_value(&mut self) -> &mut u8 {
-        self.memory.get_mut(self.ptr as usize).unwrap()
-    }
-
-    fn jump_idx(&self, token: &Token) -> usize {
-        *self.jump_map.get(token).unwrap()
-    }
-}
-
-fn tokenize(source: &str) -> Vec<Token> {
-    let mut tokens = Vec::new();
-    for (line, s) in source.lines().enumerate() {
-        for (pos, c) in s.chars().enumerate() {
-            if let Some(tp) = char_to_token_type(c) {
-                let token = Token::new(tp, line, pos);
-                tokens.push(token);
-            }
-        }
-    }
-    tokens
-}
-
-fn char_to_token_type(c: char) -> Option<TokenType> {
-    match c {
-        '+' => Some(TokenType::Plus),
-        '-' => Some(TokenType::Minus),
-        '>' => Some(TokenType::RightAngle),
-        '<' => Some(TokenType::LeftAngle),
-        '[' => Some(TokenType::LeftSquare),
-        ']' => Some(TokenType::RightSquare),
-        '.' => Some(TokenType::Dot),
-        ',' => Some(TokenType::Comma),
-        _ => None,
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-struct Token {
-    tp: TokenType,
-    line: usize,
-    pos: usize,
-}
-
-impl Token {
-    fn new(tp: TokenType, line: usize, pos: usize) -> Token {
-        Token { tp, line, pos }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum TokenType {
-    Plus,
-    Minus,
-    RightAngle,
-    LeftAngle,
-    LeftSquare,
-    RightSquare,
-    Dot,
-    Comma,
-}
-
-fn build_jump_map(tokens: &[Token]) -> HashMap<Token, usize> {
-    let mut m = HashMap::new();
-    let mut stack: Vec<(&Token, usize)> = Vec::new();
-    for (i, t) in tokens.iter().enumerate() {
-        match t.tp {
-            TokenType::LeftSquare => {
-                stack.push((t, i));
-            }
-            TokenType::RightSquare => {
-                if let Some((tt, ii)) = stack.pop() {
-                    m.insert(*t, ii + 1);
-                    m.insert(*tt, i + 1);
-                }
-            }
-            _ => {}
-        }
-    }
-    m
 }
 
 #[cfg(test)]
@@ -212,27 +105,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_tokenize() {
-        let source = "
-<>[] // xxx
-abc .,
-あいうえお
-+- # foobar <>
-";
-        let actual = tokenize(source);
-        let expected = vec![
-            Token::new(TokenType::LeftAngle, 1, 0),
-            Token::new(TokenType::RightAngle, 1, 1),
-            Token::new(TokenType::LeftSquare, 1, 2),
-            Token::new(TokenType::RightSquare, 1, 3),
-            Token::new(TokenType::Dot, 2, 4),
-            Token::new(TokenType::Comma, 2, 5),
-            Token::new(TokenType::Plus, 4, 0),
-            Token::new(TokenType::Minus, 4, 1),
-            Token::new(TokenType::LeftAngle, 4, 12),
-            Token::new(TokenType::RightAngle, 4, 13),
-        ];
-        assert_eq!(actual, expected);
+    fn empty_and_nested_programs_stop_at_the_end() {
+        for (source, steps) in [("", 0), ("説明のみ", 0), ("[[]]", 1)] {
+            let mut vm = Interpreter::new(Program::parse(source.into()).unwrap(), "");
+            vm.step();
+            vm.step();
+            assert!(vm.end());
+            assert_eq!(vm.total_step_count(), steps);
+        }
     }
 
     #[test]
@@ -249,7 +129,7 @@ abc .,
             ),
         ] {
             let source = std::fs::read_to_string(format!("bf/{file}")).unwrap();
-            let mut interpreter = Interpreter::new(&source, input);
+            let mut interpreter = Interpreter::new(Program::parse(source).unwrap(), input);
             for step in 0..steps {
                 assert!(!interpreter.end(), "{file} ended at step {step}");
                 interpreter.step();

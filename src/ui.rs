@@ -131,40 +131,27 @@ fn source_text(app: &App) -> Text<'_> {
     } else {
         Style::default().fg(DISABLED_COLOR)
     };
-    let cur_lp = app.interpreter.current_line_and_pos();
-
-    if app.state == State::Default || cur_lp.is_none() {
-        let lines: Vec<Line> = app
-            .source
-            .iter()
-            .skip(app.source_scroll_offset)
-            .map(|line| Line::styled(line, base_style))
-            .collect();
-        return Text::from(lines);
-    }
-
+    let program = app.interpreter.program();
+    let current = app
+        .interpreter
+        .current_position()
+        .filter(|_| app.state != State::Default);
     let cur_style = Style::default().fg(APP_COLOR).add_modifier(Modifier::BOLD);
-
-    let (cur_line, cur_pos) = cur_lp.unwrap();
-    let lines: Vec<Line> = app
-        .source
-        .iter()
+    let lines: Vec<Line> = program
+        .lines()
         .enumerate()
         .skip(app.source_scroll_offset)
-        .map(|(i, line)| {
-            if i == cur_line {
-                let mut cs = line.chars();
-                let init = cs.by_ref().take(cur_pos).collect::<String>();
-                let cur = cs.next().unwrap();
-                let tail = cs.collect::<String>();
-                Line::from(vec![
-                    Span::styled(init, base_style),
-                    Span::styled(cur.to_string(), cur_style),
-                    Span::styled(tail, base_style),
-                ])
-            } else {
-                Line::styled(line, base_style)
-            }
+        .map(|(i, (start, line))| {
+            let Some(pos) = current.filter(|pos| pos.line == i) else {
+                return Line::styled(line, base_style);
+            };
+            let bytes = pos.bytes();
+            let range = bytes.start - start..bytes.end - start;
+            Line::from(vec![
+                Span::styled(&line[..range.start], base_style),
+                Span::styled(&line[range.clone()], cur_style),
+                Span::styled(&line[range.end..], base_style),
+            ])
         })
         .collect();
     Text::from(lines)
@@ -383,7 +370,7 @@ fn build_debug_info(app: &App) -> Paragraph<'_> {
     let i = &app.interpreter;
     let debug = format!(
         "pos = {:?}, ptr = {:?}, total_step = {:?}, state = {:?}",
-        i.current_line_and_pos(),
+        i.current_position(),
         i.current_ptr(),
         i.total_step_count(),
         app.state,
