@@ -513,3 +513,74 @@ fn trace_fades_by_instruction_age_and_distinguishes_wrapping_writes() {
     assert_eq!(buf[(40, 12)].fg, ratatui::style::Color::Rgb(80, 230, 195));
     assert_ne!(buf[(40, 11)].fg, buf[(40, 12)].fg);
 }
+
+#[test]
+fn output_lights_the_origin_then_sweeps_the_latest_glyph() {
+    use ratatui::style::Color;
+    let program = Program::parse(std::fs::read_to_string("bf/termbf.bf").unwrap()).unwrap();
+    let vm = Interpreter::new(program, b"", DEFAULT_CELLS, false).unwrap();
+    let mut app = App::new(vm, false);
+    for _ in 0..714 {
+        app.advance(State::Paused);
+    }
+    let frame = |app: &App| {
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|frame| ui::render(frame, app)).unwrap();
+        terminal.backend().buffer().clone()
+    };
+    let gold = Color::Rgb(255, 220, 113);
+    let mint = Color::Rgb(81, 224, 197);
+    assert_eq!(frame(&app)[(2, 17)].symbol(), " ");
+    app.advance(State::Paused);
+    let lit = frame(&app);
+    let x = app.tape_window(80).center(6).unwrap();
+    assert_eq!(lit[(x, 12)].symbol(), "t");
+    assert_eq!(lit[(x, 14)].bg, Color::Rgb(255, 250, 205));
+    assert_eq!(lit[(2, 17)].symbol(), "█");
+    assert_eq!(lit[(2, 17)].fg, gold);
+    assert_eq!(lit[(1, 21)].symbol(), "t");
+    assert_eq!(lit[(1, 21)].fg, gold);
+    app.motion.elapse(Duration::from_millis(230));
+    let sweep = frame(&app);
+    assert_eq!(sweep[(2, 17)].fg, mint);
+    assert_eq!(sweep[(4, 18)].fg, gold);
+    app.motion.elapse(Duration::from_millis(90));
+    let settled = frame(&app);
+    assert_eq!(settled[(4, 18)].fg, mint);
+    assert_eq!(settled[(1, 21)].fg, mint);
+    assert_eq!(app.interpreter.total_step_count(), 715);
+    for _ in 715..741 {
+        app.advance(State::Paused);
+    }
+    let word = frame(&app);
+    for i in 0..6 {
+        assert!((1 + i * 6..6 + i * 6).any(|x| (17..21).any(|y| word[(x, y)].symbol() != " ")));
+    }
+    assert_eq!(app.interpreter.output(), b"termbf");
+}
+
+#[test]
+fn echo_transfers_leave_input_position_and_eof_intact() {
+    let mut app = test_app(&std::fs::read_to_string("bf/echo.bf").unwrap());
+    app.interpreter.set_input(b"Rust");
+    app.advance(State::Paused);
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    terminal.draw(|frame| ui::render(frame, &app)).unwrap();
+    assert_eq!(
+        terminal.backend().buffer()[(7, 19)].fg,
+        ratatui::style::Color::Rgb(255, 220, 113)
+    );
+    assert_eq!(app.interpreter.input_pos(), 1);
+    for _ in 1..13 {
+        app.motion.elapse(Duration::from_millis(62));
+        app.advance(State::Paused);
+    }
+    assert!(screen(&app, 80, 24).contains("EOF → 00"));
+    assert_eq!(app.interpreter.input_pos(), 4);
+    assert_eq!(app.interpreter.output(), b"Rust");
+    app.advance(State::Paused);
+    assert_eq!(app.state, State::Done);
+    app.resize(Size::new(120, 40));
+    assert_eq!(app.motion.iter().count(), 0);
+    assert!(screen(&app, 120, 40).contains("Rust"));
+}

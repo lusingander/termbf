@@ -24,7 +24,6 @@ pub(super) fn tape(buf: &mut Buffer, parts: &Layout, app: &App) {
             }
             Change::Write { .. } => MINT,
             Change::Move => {
-                let cyan = Color::Rgb(86, 186, 202);
                 if !pulse.shifted && parts.trace.height > 0 {
                     if let Some(start) = window.center(event.ptr_before) {
                         let head = x as f32 + (start as f32 - x as f32) * (1. - t).powi(3);
@@ -33,26 +32,95 @@ pub(super) fn tape(buf: &mut Buffer, parts: &Layout, app: &App) {
                                 (1. - (head - col as f32).abs() / 4.).max(0.) * (1. - t);
                             if intensity > 0. {
                                 buf[(col, parts.trace.bottom() - 1)]
-                                    .set_bg(blend(PANEL, cyan, intensity));
+                                    .set_bg(blend(PANEL, CYAN, intensity));
                             }
                         }
                     }
                 }
-                cyan
+                CYAN
             }
             Change::Branch { .. } => Color::Rgb(192, 154, 255),
-            _ => continue,
+            Change::Input { .. } => blend(CYAN, Color::Rgb(255, 255, 255), 0.4),
+            Change::Output { .. } => Color::Rgb(255, 250, 205),
         };
         let active = event.ptr_after == app.interpreter.current_ptr();
-        let base = if active {
-            Color::Rgb(255, 220, 113)
-        } else {
-            PANEL
-        };
+        let base = if active { GOLD } else { PANEL };
         let strength = if active { 1. - t } else { 0.35 * (1. - t) };
         for row in parts.tape.bottom() - 2..parts.tape.bottom() {
             for col in x - 1..=x {
                 buf[(col, row)].set_bg(blend(base, color, strength));
+            }
+        }
+    }
+}
+
+const GOLD: Color = Color::Rgb(255, 220, 113);
+const CYAN: Color = Color::Rgb(86, 186, 202);
+
+pub(super) fn transfers(
+    buf: &mut Buffer,
+    parts: &Layout,
+    app: &App,
+    glyph: Option<u16>,
+    tail: Option<(u16, u16)>,
+) {
+    let window = app.tape_window(parts.tape.width);
+    for pulse in app.motion.iter() {
+        let event = pulse.event;
+        let t = pulse.progress();
+        let (row, target, color, travel) = match event.change {
+            Change::Input { .. } if !parts.input.is_empty() => {
+                // The unread byte already points ahead. Light the consumed count instead.
+                let end = 7 + app.interpreter.input_pos().to_string().len() as u16;
+                for col in 1..end.min(parts.input.width) {
+                    buf[(col, parts.input.y)].set_fg(blend(GOLD, CYAN, t));
+                }
+                (parts.input.y, 7, CYAN, 1. - t)
+            }
+            Change::Output { .. } => {
+                let ms = pulse.age.as_secs_f32() * 1000.;
+                let sweep = ((ms - 140.) / 180.).clamp(0., 1.);
+                if let Some(x) = glyph {
+                    for col in 0..5 {
+                        let fade = (sweep * 5. - col as f32).clamp(0., 1.);
+                        for y in parts.banner.top()..parts.banner.bottom() {
+                            buf[(x + col, y)].set_fg(blend(GOLD, MINT, fade));
+                        }
+                    }
+                }
+                if let Some(pos) = tail {
+                    buf[pos].set_fg(blend(GOLD, MINT, sweep));
+                }
+                let target = glyph
+                    .map(|x| x + 2)
+                    .or_else(|| tail.map(|p| p.0))
+                    .unwrap_or(1);
+                (parts.output_title.y, target, GOLD, ms / 140.)
+            }
+            _ => continue,
+        };
+        if travel > 1. {
+            continue;
+        }
+        let Some(x) = window.center(event.ptr_after) else {
+            continue;
+        };
+        // Follow the column down, then travel along the band without replacing text.
+        let (start, end) = (parts.tape.bottom() - 1, row);
+        let head_y = start as f32 + (end - start) as f32 * (travel * 3.).min(1.);
+        let head_x = x as f32 + (target as f32 - x as f32) * ((travel * 3. - 1.) / 2.).max(0.);
+        for y in start + 1..=end {
+            let center = if y == end { head_x } else { x as f32 };
+            for col in (center as u16).saturating_sub(2)
+                ..=(center as u16).saturating_add(2).min(parts.tape.width - 1)
+            {
+                let dist = (col as f32 - center).abs() + (y as f32 - head_y).abs();
+                let strength = (1. - dist / 3.).max(0.) * (1. - t) * 0.5;
+                if strength == 0. {
+                    continue;
+                }
+                let cell = &mut buf[(col, y)];
+                cell.set_bg(blend(cell.bg, color, strength));
             }
         }
     }

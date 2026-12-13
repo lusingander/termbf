@@ -137,14 +137,24 @@ pub fn render(f: &mut Frame, app: &App) {
         },
         &format!("{} B", vm.output().len()),
     );
-    banner::render(f.buffer_mut(), parts.banner, vm.output());
+    let glyph = banner::render(f.buffer_mut(), parts.banner, vm.output());
+    let mut tail = None;
     for (row, text) in parts
         .output
         .rows()
         .zip(app.output.lines(vm.output(), parts.output.height))
     {
-        f.render_widget(Line::from(text), row);
+        if app.output.following() {
+            let end = text.width().min(usize::from(row.width)) as u16;
+            let width = text
+                .graphemes(true)
+                .next_back()
+                .map_or(0, |g| g.width() as u16);
+            tail = (end > 1 && width > 0).then(|| (end.saturating_sub(width), row.y));
+        }
+        f.render_widget(Line::from(text).fg(MINT), row);
     }
+    glow::transfers(f.buffer_mut(), &parts, app, glyph, tail);
     if parts.debug.height > 0 {
         f.render_widget(
             Line::from(format!(

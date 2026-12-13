@@ -2,14 +2,15 @@ use ratatui::{buffer::Buffer, layout::Rect};
 
 use super::MINT;
 
-pub(super) fn render(buf: &mut Buffer, area: Rect, bytes: &[u8]) {
+pub(super) fn render(buf: &mut Buffer, area: Rect, bytes: &[u8]) -> Option<u16> {
     if area.height < 4 {
-        return;
+        return None;
     }
     let count = usize::from(area.width) / 6;
     // A bounded suffix suffices even when the output is several MiB long.
     let tail = String::from_utf8_lossy(&bytes[bytes.len().saturating_sub(count * 4)..]);
     let chars: Vec<_> = tail.chars().rev().take(count).collect();
+    let last = chars.len().checked_sub(1)?;
     for (i, ch) in chars.into_iter().rev().enumerate() {
         let rows = glyph(ch);
         for col in 0..5 {
@@ -29,6 +30,7 @@ pub(super) fn render(buf: &mut Buffer, area: Rect, bytes: &[u8]) {
             }
         }
     }
+    Some(area.x + 1 + last as u16 * 6)
 }
 
 // Five bits per row, most significant pixel on the left.
