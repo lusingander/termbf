@@ -111,32 +111,30 @@ fn display(glyph: &str) -> &str {
 fn window(text: &str, anchor: usize, width: usize) -> (usize, usize) {
     let mut left = anchor;
     let mut right = anchor;
-    let mut remaining = width - 2;
+    let mut remaining = width;
     let mut prefix = text[..anchor].grapheme_indices(true).rev().peekable();
     while let Some(&(index, glyph)) = prefix.peek() {
         let size = display(glyph).width();
-        if size + width / 2 > remaining {
+        if size + width.div_ceil(2) > remaining {
             break;
         }
         left = index;
         remaining -= size;
         prefix.next();
     }
-    if left == 0 {
-        remaining += 1;
-    }
     for glyph in text[anchor..].graphemes(true) {
         let size = display(glyph).width();
-        if size > remaining + usize::from(right + glyph.len() == text.len()) {
+        let markers = usize::from(left > 0) + usize::from(right + glyph.len() < text.len());
+        if size + markers > remaining {
             break;
         }
         right += glyph.len();
-        remaining = remaining.saturating_sub(size);
+        remaining -= size;
     }
     if right == text.len() {
         for (index, glyph) in prefix {
             let size = display(glyph).width();
-            if size > remaining {
+            if size + usize::from(index > 0) > remaining {
                 break;
             }
             left = index;
@@ -144,4 +142,17 @@ fn window(text: &str, anchor: usize, width: usize) -> (usize, usize) {
         }
     }
     (left, right)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exact_fit_needs_no_ellipsis_even_when_focused_at_the_end() {
+        for anchor in [0, 3, 7] {
+            assert_eq!(window("++++++++", anchor, 8), (0, 8));
+        }
+        assert_eq!(window("あいう+", 9, 7), (0, 10));
+    }
 }

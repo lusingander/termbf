@@ -348,3 +348,35 @@ fn tiny_and_compact_layouts_fit_even_while_editing() {
         app.input_input.value().as_bytes()
     );
 }
+
+#[test]
+fn jump_marks_the_executed_bracket_and_underlines_its_destination() {
+    use ratatui::style::{Color, Modifier};
+    let mut app = test_app("[+++]>");
+    press(&mut app, KeyCode::Right);
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    terminal.draw(|frame| ui::render(frame, &app)).unwrap();
+    let buf = terminal.backend().buffer();
+    assert_eq!(buf[(4, 1)].bg, Color::Yellow);
+    assert_eq!(buf[(9, 1)].symbol(), ">");
+    assert!(buf[(9, 1)].modifier.contains(Modifier::UNDERLINED));
+    assert!(screen(&app, 80, 24).contains("SKIP"));
+}
+
+#[test]
+fn compact_header_preserves_status_and_the_tape_follows_the_last_cell() {
+    let program = Program::parse(">".repeat(255) + "+").unwrap();
+    let vm = Interpreter::new(program, b"", 256, false).unwrap();
+    let mut app = App::new(vm, false);
+    app.filename = "長い名前.bf".into();
+    for _ in 0..256 {
+        press(&mut app, KeyCode::Right);
+    }
+    for (width, height) in [(40, 10), (60, 18), (80, 24), (120, 40)] {
+        app.resize(Size::new(width, height));
+        let view = screen(&app, width, height);
+        assert!(view.contains(" DONE   256 steps"));
+        assert!(view.contains("@255  0x01"));
+        assert_eq!(view.replace(' ', "").contains(&app.filename), width >= 60);
+    }
+}

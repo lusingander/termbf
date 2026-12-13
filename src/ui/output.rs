@@ -142,6 +142,10 @@ impl OutputView {
         self.anchor = None;
     }
 
+    pub fn can_scroll(&self, height: u16) -> bool {
+        self.starts.len() > usize::from(height)
+    }
+
     pub fn following(&self) -> bool {
         self.anchor.is_none()
     }

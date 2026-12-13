@@ -87,6 +87,10 @@ pub fn render(f: &mut Frame, app: &App) {
         f.render_widget(Paragraph::new("q quit  ·  need 24×8"), area);
         return;
     }
+    f.buffer_mut().set_style(
+        area,
+        Style::new().bg(Color::Rgb(13, 19, 27)).fg(Color::White),
+    );
     let parts = Layout::new(area.as_size(), app);
     let header = Rect::new(0, 0, area.width, 1);
     let footer = Rect::new(0, area.height - 1, area.width, 1);
@@ -139,7 +143,7 @@ pub fn render(f: &mut Frame, app: &App) {
         );
     }
     f.render_widget(
-        Line::from(help(app, area.width)).style(Style::new().bg(PANEL).fg(MINT)),
+        Line::from(help(app, parts.output)).style(Style::new().bg(PANEL).fg(MINT)),
         footer,
     );
 }
@@ -188,12 +192,17 @@ fn render_header(f: &mut Frame, area: Rect, app: &App) {
             .style(Style::new().bg(PANEL).fg(MINT).bold()),
         area,
     );
-    if left >= 10 {
+    if left >= 11 {
+        let filename = if app.filename.width() + 13 <= usize::from(left) {
+            app.filename.as_str()
+        } else {
+            ""
+        };
         f.render_widget(
             Line::from(vec![
                 Span::styled(" ▟▛ ", MINT),
                 Span::raw("termbf  ").bold(),
-                Span::styled(&app.filename, MUTED),
+                Span::styled(filename, MUTED),
             ]),
             Rect {
                 width: left,
@@ -293,7 +302,8 @@ fn render_input(f: &mut Frame, area: Rect, app: &App) {
     f.render_widget(Line::from(spans), area);
 }
 
-fn help(app: &App, width: u16) -> String {
+fn help(app: &App, output: Rect) -> String {
+    let width = output.width;
     if app.edit_state == EditState::EditInput {
         return " Esc apply   Ctrl+C quit".into();
     }
@@ -310,7 +320,7 @@ fn help(app: &App, width: u16) -> String {
     if !app.output.following() {
         hints.insert(0, "End tail");
     }
-    if !app.interpreter.output().is_empty() {
+    if app.output.can_scroll(output.height) {
         hints.push("PgUp/Dn");
     }
     let mut text = String::from(" ");
