@@ -45,7 +45,11 @@ pub(super) fn tape(buf: &mut Buffer, parts: &Layout, app: &App) {
                 {
                     let head = x as f32 + (start as f32 - x as f32) * (1. - t).powi(3);
                     for col in start.min(x)..=start.max(x) {
-                        let intensity = (1. - (head - col as f32).abs() / 4.).max(0.) * (1. - t);
+                        let intensity = if pulse.fast {
+                            0.35 * (1. - t)
+                        } else {
+                            (1. - (head - col as f32).abs() / 4.).max(0.) * (1. - t)
+                        };
                         if intensity > 0. {
                             buf[(col, parts.trace.bottom() - 1)]
                                 .set_bg(blend(PANEL, CYAN, intensity));

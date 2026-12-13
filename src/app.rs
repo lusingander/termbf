@@ -157,6 +157,7 @@ impl App {
             if redraw || clock.frame_due(time) || (animating && clock.frame_timeout(time).is_zero())
             {
                 draw(self)?;
+                self.motion.drawn();
                 clock.drawn(time);
             }
         }

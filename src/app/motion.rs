@@ -8,6 +8,8 @@ pub struct Pulse {
     pub age: Duration,
     duration: Duration,
     pub shifted: bool,
+    pub fast: bool,
+    pending: bool,
 }
 
 impl Pulse {
@@ -44,9 +46,18 @@ impl Motion {
         self.pulses.clear();
     }
 
+    // At high rates several steps share a frame. Start fading their marks together.
+    pub fn drawn(&mut self) {
+        for pulse in &mut self.pulses {
+            pulse.pending = false;
+        }
+    }
+
     pub fn elapse(&mut self, elapsed: Duration) {
         self.pulses.retain_mut(|pulse| {
-            pulse.age += elapsed;
+            if !pulse.pending {
+                pulse.age += elapsed;
+            }
             pulse.age < pulse.duration
         });
     }
@@ -55,7 +66,10 @@ impl Motion {
         if self.disabled {
             return;
         }
+        let fast = rate >= 48;
         let ms = match event.change {
+            Change::Move if fast => 80,
+            Change::Write { .. } | Change::Branch { .. } if fast => 100,
             Change::Move => 115.min(1000 / rate),
             Change::Write { .. } => 180,
             Change::Branch { matching_pc, .. } if matching_pc < event.pc_before => 330,
@@ -69,8 +83,10 @@ impl Motion {
                 (Change::Write { .. }, Change::Write { .. }) => {
                     event.ptr_after != p.event.ptr_after
                 }
-                (Change::Move, Change::Move)
-                | (Change::Branch { .. }, Change::Branch { .. })
+                (Change::Move, Change::Move) => {
+                    fast && p.fast && event.ptr_after != p.event.ptr_after
+                }
+                (Change::Branch { .. }, Change::Branch { .. })
                 | (Change::Input { .. }, Change::Input { .. })
                 | (Change::Output { .. }, Change::Output { .. }) => false,
                 _ => true,
@@ -80,6 +96,8 @@ impl Motion {
             age: Duration::ZERO,
             duration: Duration::from_millis(ms),
             shifted,
+            fast,
+            pending: fast,
         });
     }
 }

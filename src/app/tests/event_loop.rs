@@ -215,3 +215,33 @@ fn disabling_motion_cancels_deadlines_and_preserves_steps() {
     assert_eq!(app.input_input.value(), "a");
     assert!(!app.motion.enabled());
 }
+
+#[test]
+fn fast_frames_keep_each_visited_cell_and_coalesce_repeated_activity() {
+    for rate in [48, 160] {
+        let program = Program::parse(">>><++..".into()).unwrap();
+        let vm = Interpreter::new(program, b"", DEFAULT_CELLS, false).unwrap();
+        let mut app = App::new(vm, false);
+        while app.speed.rate() < rate {
+            app.speed.faster();
+        }
+        for _ in 0..8 {
+            app.motion.elapse(Duration::from_secs(1) / rate as u32);
+            app.advance(State::Running);
+        }
+        assert_eq!(app.interpreter.output(), &[2, 2]);
+        assert_eq!(app.recent().count(), 8);
+        let cells: Vec<_> = app
+            .motion
+            .iter()
+            .filter(|p| p.event.change == Change::Move)
+            .map(|p| p.event.ptr_after)
+            .collect();
+        assert_eq!(cells, [1, 3, 2]);
+        assert_eq!(app.motion.iter().count(), 5);
+        assert!(app.motion.iter().all(|p| p.age.is_zero()));
+        app.motion.drawn();
+        app.motion.elapse(Duration::from_millis(80));
+        assert!(!app.motion.iter().any(|p| p.event.change == Change::Move));
+    }
+}
