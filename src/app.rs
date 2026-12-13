@@ -106,7 +106,7 @@ impl App {
         if self.size.width >= 40 && !ui::too_small(self.size) {
             self.motion.transition(Scene::Intro);
         }
-        self.run(Instant::now, event::wait, |app| {
+        self.run(30, Instant::now, event::wait, |app| {
             terminal.draw(|frame| ui::render(frame, app))?;
             Ok(())
         })
@@ -114,12 +114,13 @@ impl App {
 
     fn run(
         &mut self,
+        fps: u32,
         now: impl Fn() -> Instant,
         mut wait: impl FnMut(Option<Duration>) -> io::Result<Option<Event>>,
         mut draw: impl FnMut(&Self) -> io::Result<()>,
     ) -> io::Result<()> {
         let mut last = now();
-        let mut clock = Clock::new(last, 30);
+        let mut clock = Clock::new(last, fps);
         draw(self)?;
         clock.drawn(now());
         loop {

@@ -15,6 +15,7 @@ fn script(
     let mut waits = Vec::new();
     let mut frames = Vec::new();
     app.run(
+        30,
         || time.get(),
         |timeout| {
             waits.push(timeout);
@@ -131,11 +132,17 @@ fn idle_wait_has_no_deadline_and_release_does_not_redraw() {
 fn input_and_draw_errors_leave_the_loop() {
     let mut app = test_app("+");
     let err = app
-        .run(Instant::now, |_| Err(io::Error::other("input")), |_| Ok(()))
+        .run(
+            30,
+            Instant::now,
+            |_| Err(io::Error::other("input")),
+            |_| Ok(()),
+        )
         .unwrap_err();
     assert_eq!(err.to_string(), "input");
     let err = app
         .run(
+            30,
             Instant::now,
             |_| unreachable!(),
             |_| Err(io::Error::other("draw")),
@@ -240,5 +247,71 @@ fn fast_frames_keep_each_visited_cell_and_coalesce_repeated_activity() {
         app.motion.drawn();
         app.motion.elapse(Duration::from_millis(80));
         assert!(!app.motion.iter().any(|p| p.event.change == Change::Move));
+    }
+}
+
+#[test]
+fn replay_has_the_same_result_at_every_rate_with_or_without_motion() {
+    let source = std::fs::read_to_string("bf/termbf.bf").unwrap();
+    let mut expected = None;
+    for fps in [30, 60] {
+        for rate in [4, 16, 48, 160] {
+            for enabled in [false, true] {
+                let vm = Interpreter::new(Program::parse(source.clone()).unwrap(), b"", 8, false)
+                    .unwrap();
+                let mut app = App::new(vm, false);
+                if !enabled {
+                    app.motion.toggle();
+                }
+                if rate == 4 {
+                    app.speed.slower();
+                }
+                while app.speed.rate() < rate {
+                    app.speed.faster();
+                }
+                let start = Instant::now();
+                let now = Cell::new(start);
+                let mut started = false;
+                let mut done = None;
+                app.run(
+                    fps,
+                    || now.get(),
+                    |timeout| {
+                        if !started {
+                            started = true;
+                            return Ok(key(KeyCode::Char(' ')));
+                        }
+                        let Some(wait) = timeout else {
+                            return Ok(key(KeyCode::Char('q')));
+                        };
+                        assert!(!wait.is_zero());
+                        now.set(now.get() + wait);
+                        assert!(now.get() - start < Duration::from_secs(241));
+                        Ok(None)
+                    },
+                    |app| {
+                        if app.state == State::Done {
+                            done.get_or_insert(now.get() - start);
+                        }
+                        Ok(())
+                    },
+                )
+                .unwrap();
+                assert_eq!(
+                    done,
+                    Some(Duration::from_nanos(959_000_000_000_u64.div_ceil(rate)))
+                );
+                assert!(!app.motion.active());
+                let vm = &app.interpreter;
+                assert_eq!(vm.total_step_count(), 959);
+                assert_eq!(vm.output(), b"termbf - Terminal Brainf*ck visualizer");
+                let result = (
+                    vm.memory().to_vec(),
+                    vm.current_ptr(),
+                    app.recent().copied().collect::<Vec<_>>(),
+                );
+                assert_eq!(expected.get_or_insert_with(|| result.clone()), &result);
+            }
+        }
     }
 }
