@@ -18,7 +18,7 @@ use unicode_width::UnicodeWidthStr;
 use crate::{
     app::{App, EditState, Scene, State},
     interpreter::Change,
-    widget::memory::Memory,
+    widget::memory::{Memory, ascii},
 };
 use source::source_text;
 
@@ -117,6 +117,7 @@ pub fn render(f: &mut Frame, app: &App) {
     let memory = Memory {
         window: app.tape_window(area.width),
         bytes: vm.memory(),
+        format: app.value_format,
         ptr: vm.current_ptr(),
     };
     band(f, parts.trace_title, "TRACE", "+ add  - sub  ↶ loop  . out");
@@ -247,14 +248,6 @@ fn render_header(f: &mut Frame, area: Rect, app: &App) {
                 ..area
             },
         );
-    }
-}
-
-fn ascii(byte: u8) -> String {
-    match byte {
-        b' ' => "SP".into(),
-        b'!'..=b'~' => char::from(byte).to_string(),
-        _ => ".".into(),
     }
 }
 

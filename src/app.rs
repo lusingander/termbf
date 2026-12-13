@@ -22,7 +22,7 @@ use crate::{
     event::{self, Clock, Speed},
     interpreter::{Change, Interpreter, RuntimeError, StepEvent},
     ui,
-    widget::memory::TapeWindow,
+    widget::memory::{TapeWindow, ValueFormat},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,6 +63,7 @@ pub struct App {
     history: History,
     pub motion: motion::Motion,
     pub speed: Speed,
+    pub value_format: ValueFormat,
     pub debug: bool,
     size: Size,
     tape_base: usize,
@@ -89,6 +90,7 @@ impl App {
             history: History::default(),
             motion: motion::Motion::default(),
             speed: Speed::default(),
+            value_format: ValueFormat::Hex,
             debug,
             tape_base: 0,
             size: Size::new(80, 24),
@@ -246,6 +248,7 @@ impl App {
                 }
             }
             key_code!(KeyCode::Right) => self.step_forward(),
+            key_code_char!('v') => self.value_format = self.value_format.next(),
             key_code_char!('a') => self.motion.toggle(),
             key_code_char!('r') => self.reset_playback(),
             key_code!(KeyCode::Tab | KeyCode::BackTab) if self.state == State::Ready => {

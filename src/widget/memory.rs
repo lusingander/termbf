@@ -34,10 +34,44 @@ impl TapeWindow {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ValueFormat {
+    Hex,
+    Decimal,
+    Ascii,
+}
+
+impl ValueFormat {
+    pub fn next(self) -> Self {
+        match self {
+            Self::Hex => Self::Decimal,
+            Self::Decimal => Self::Ascii,
+            Self::Ascii => Self::Hex,
+        }
+    }
+
+    fn label(self, value: u8) -> String {
+        match self {
+            Self::Hex => format!("{value:02X}"),
+            Self::Decimal => format!("{value:3}"),
+            Self::Ascii => ascii(value),
+        }
+    }
+}
+
+pub(crate) fn ascii(byte: u8) -> String {
+    match byte {
+        b' ' => "SP".into(),
+        b'!'..=b'~' => char::from(byte).to_string(),
+        _ => ".".into(),
+    }
+}
+
 pub struct Memory<'a> {
     pub window: TapeWindow,
     pub bytes: &'a [u8],
     pub ptr: usize,
+    pub format: ValueFormat,
 }
 
 impl Widget for Memory<'_> {
@@ -78,7 +112,8 @@ impl Widget for Memory<'_> {
                 style
             };
             buf.set_string(center - addr.len() as u16 / 2, y, addr, address_style);
-            buf.set_string(center - 1, y + 1, format!("{value:02X}"), value_style);
+            let label = self.format.label(value);
+            buf.set_string(center - label.len() as u16 / 2, y + 1, label, value_style);
         }
     }
 }
@@ -86,6 +121,22 @@ impl Widget for Memory<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn value_formats_cycle_and_keep_nonprinting_bytes_visible() {
+        let hex = ValueFormat::Hex;
+        assert_eq!(hex.label(10), "0A");
+        let dec = hex.next();
+        assert_eq!(dec.label(10), " 10");
+        assert_eq!(dec.label(255), "255");
+        let ascii = dec.next();
+        assert_eq!(ascii.label(32), "SP");
+        assert_eq!(ascii.label(65), "A");
+        for byte in [0, 10, 127, 255] {
+            assert_eq!(ascii.label(byte), ".");
+        }
+        assert_eq!(ascii.next(), hex);
+    }
 
     #[test]
     fn stable_window_has_room_to_move_and_clips_offscreen_history() {
@@ -116,6 +167,7 @@ mod tests {
             Memory {
                 window,
                 bytes: &bytes,
+                format: ValueFormat::Hex,
                 ptr: 69_999,
             }
             .render(area, &mut buf);
