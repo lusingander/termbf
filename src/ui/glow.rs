@@ -1,6 +1,6 @@
 use ratatui::{buffer::Buffer, style::Color};
 
-use super::{App, Change, Layout, MINT, PANEL, Scene, State};
+use super::{App, Change, Layout, MINT, PANEL, Scene, State, View};
 
 pub(super) fn blend(from: Color, to: Color, t: f32) -> Color {
     let (Color::Rgb(r, g, b), Color::Rgb(x, y, z)) = (from, to) else {
@@ -39,7 +39,8 @@ pub(super) fn tape(buf: &mut Buffer, parts: &Layout, app: &App) {
             }
             Change::Write { .. } => MINT,
             Change::Move => {
-                if !pulse.shifted
+                if app.view == View::Trace
+                    && !pulse.shifted
                     && parts.trace.height > 0
                     && let Some(start) = window.center(event.ptr_before)
                 {
@@ -160,7 +161,7 @@ pub(super) fn transition(buf: &mut Buffer, parts: &Layout, app: &App) {
         return;
     }
     match app.motion.scene() {
-        Some((Scene::Play, t)) if !parts.trace.is_empty() => {
+        Some((Scene::Play, t)) if app.view == View::Trace && !parts.trace.is_empty() => {
             let y = parts.trace.bottom() - 1;
             for edge in [0, parts.trace.width - 1] {
                 let head = x as f32 + (edge as f32 - x as f32) * (1. - t).powi(2);
@@ -225,7 +226,7 @@ pub(super) fn transition(buf: &mut Buffer, parts: &Layout, app: &App) {
                 }
             }
         }
-        Some((Scene::Reset { window, trail }, t)) => {
+        Some((Scene::Reset { window, trail }, t)) if app.view == View::Trace => {
             // Scatter only the old path. The new tape and output are already final.
             for (i, &addr) in trail
                 .iter()

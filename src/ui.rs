@@ -1,4 +1,5 @@
 mod banner;
+mod bits;
 mod glow;
 mod output;
 mod source;
@@ -16,7 +17,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 use crate::{
-    app::{App, EditState, Scene, State},
+    app::{App, EditState, Scene, State, View},
     interpreter::Change,
     widget::memory::{Memory, ascii},
 };
@@ -120,8 +121,16 @@ pub fn render(f: &mut Frame, app: &App) {
         format: app.value_format,
         ptr: vm.current_ptr(),
     };
-    band(f, parts.trace_title, "TRACE", "+ add  - sub  ↶ loop  . out");
-    trace::render(f.buffer_mut(), parts.trace, memory.window, app);
+    match app.view {
+        View::Trace => {
+            band(f, parts.trace_title, "TRACE", "+ add  - sub  ↶ loop  . out");
+            trace::render(f.buffer_mut(), parts.trace, memory.window, app);
+        }
+        View::Bits => {
+            band(f, parts.trace_title, "BITS", "MSB ↑  ↓ LSB");
+            bits::render(f.buffer_mut(), parts.trace, memory.window, app);
+        }
+    }
     f.render_widget(memory, parts.tape);
     glow::tape(f.buffer_mut(), &parts, app);
     render_detail(f, parts.detail, app);

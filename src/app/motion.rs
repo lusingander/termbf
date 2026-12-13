@@ -84,7 +84,7 @@ impl Motion {
         Some((scene, age.as_secs_f32() / scene.duration().as_secs_f32()))
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = &Pulse> {
+    pub fn iter(&self) -> impl DoubleEndedIterator<Item = &Pulse> {
         self.pulses.iter()
     }
 

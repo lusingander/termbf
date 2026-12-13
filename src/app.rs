@@ -51,7 +51,14 @@ pub enum EditState {
     EditInput,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum View {
+    Trace,
+    Bits,
+}
+
 pub struct App {
+    pub view: View,
     pub state: State,
     pub rewind_notice: Option<&'static str>,
     pub edit_state: EditState,
@@ -90,6 +97,7 @@ impl App {
             history: History::default(),
             motion: motion::Motion::default(),
             speed: Speed::default(),
+            view: View::Trace,
             value_format: ValueFormat::Hex,
             debug,
             tape_base: 0,
@@ -248,6 +256,12 @@ impl App {
                 }
             }
             key_code!(KeyCode::Right) => self.step_forward(),
+            key_code_char!('m') => {
+                self.view = match self.view {
+                    View::Trace => View::Bits,
+                    View::Bits => View::Trace,
+                };
+            }
             key_code_char!('v') => self.value_format = self.value_format.next(),
             key_code_char!('a') => self.motion.toggle(),
             key_code_char!('r') => self.reset_playback(),
