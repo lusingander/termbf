@@ -54,7 +54,7 @@ fn render_outputs(f: &mut Frame, area: Rect, app: &App) {
     set_input_cursor(f, app, chunks[1]);
 
     let mem = app.interpreter.memory();
-    let memory = build_memory(app, "Memory", mem, SelectItem::Memory);
+    let memory = build_memory(app, mem, SelectItem::Memory);
     f.render_widget(memory, chunks[2]);
 
     let output = output_content(app, chunks[3]);
@@ -219,16 +219,9 @@ where
         )
 }
 
-fn build_memory<'a>(
-    app: &'a App,
-    label: &'a str,
-    mem: &'a Vec<u8>,
-    item: SelectItem,
-) -> Memory<'a> {
-    let cur_ptr = match app.state {
-        State::Default | State::Stop => None,
-        State::Play | State::AutoPlay => Some(app.interpreter.current_ptr()),
-    };
+fn build_memory<'a>(app: &'a App, mem: &'a [u8], item: SelectItem) -> Memory<'a> {
+    let cur_ptr = usize::from(app.interpreter.current_ptr());
+    let label = format!("Memory @{cur_ptr} ({} cells)", mem.len());
     Memory::new(mem, cur_ptr)
         .style(get_style_base(app, item, DEFAULT_COLOR, DISABLED_COLOR))
         .ptr_style(

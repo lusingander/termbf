@@ -11,12 +11,12 @@ pub struct Memory<'a> {
     block: Option<Block<'a>>,
     style: Style,
     ptr_style: Style,
-    memory: &'a Vec<u8>,
-    current_ptr: Option<u8>,
+    memory: &'a [u8],
+    current_ptr: usize,
 }
 
 impl<'a> Memory<'a> {
-    pub fn new(memory: &'a Vec<u8>, current_ptr: Option<u8>) -> Memory<'a> {
+    pub fn new(memory: &'a [u8], current_ptr: usize) -> Memory<'a> {
         Memory {
             block: None,
             style: Style::default(),
@@ -52,23 +52,48 @@ impl Widget for Memory<'_> {
 
 impl Memory<'_> {
     fn render_memory(&self, text_area: Rect, buf: &mut Buffer) {
-        let x = text_area.x;
-        let y = text_area.y;
-
-        let ms = self.memories_str(text_area.width as usize);
-        buf.set_string(x, y, ms, self.style);
-
-        if let Some(cur_ptr) = self.current_ptr {
-            let cur_ptr_area = Rect::new(x + (cur_ptr as u16) * 3, y, 2, 1);
-            buf.set_style(cur_ptr_area, self.ptr_style)
+        let count = (usize::from(text_area.width) + 1) / 3;
+        if count == 0 || text_area.height == 0 {
+            return;
+        }
+        let start = self
+            .current_ptr
+            .saturating_sub(count / 2)
+            .min(self.memory.len().saturating_sub(count));
+        for (offset, value) in self.memory[start..].iter().take(count).enumerate() {
+            let x = text_area.x + offset as u16 * 3;
+            if offset > 0 {
+                buf.set_string(x - 1, text_area.y, DIVIDER, self.style);
+            }
+            let style = if start + offset == self.current_ptr {
+                self.ptr_style
+            } else {
+                self.style
+            };
+            buf.set_string(x, text_area.y, format!("{value:02X}"), style);
         }
     }
+}
 
-    fn memories_str(&self, w: usize) -> String {
-        self.memory
-            .iter()
-            .flat_map(|m| format!("{m:>02X}{DIVIDER}").chars().collect::<Vec<_>>())
-            .take(w)
-            .collect()
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ratatui::style::Color;
+
+    #[test]
+    fn keeps_the_last_cell_visible_even_beyond_terminal_coordinates() {
+        let mut tape = vec![0; 70_000];
+        tape[69_999] = 0xff;
+        for width in [0, 1, 2, 8] {
+            let area = Rect::new(0, 0, width, 1);
+            let mut buf = Buffer::empty(area);
+            Memory::new(&tape, 69_999)
+                .ptr_style(Style::new().fg(Color::Yellow))
+                .render(area, &mut buf);
+            if width >= 2 {
+                assert_eq!(buf[(width - 2, 0)].symbol(), "F");
+                assert_eq!(buf[(width - 1, 0)].fg, Color::Yellow);
+            }
+        }
     }
 }
