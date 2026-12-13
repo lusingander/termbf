@@ -136,7 +136,6 @@ impl Interpreter {
     }
 
     /// Undo the latest successful step of this run, in reverse execution order.
-    #[cfg_attr(not(test), expect(dead_code))]
     pub fn undo(&mut self, event: StepEvent) {
         debug_assert_eq!(self.cur, event.pc_after);
         debug_assert_eq!(self.ptr, event.ptr_after);

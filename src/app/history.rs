@@ -37,7 +37,6 @@ impl History {
         self.undoable = (self.undoable + 1).min(self.undo_limit);
     }
 
-    #[cfg_attr(not(test), expect(dead_code))]
     pub(super) fn pop_undo(&mut self) -> Option<StepEvent> {
         self.undoable = self.undoable.checked_sub(1)?;
         self.events.pop_back()
