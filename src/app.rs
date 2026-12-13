@@ -20,6 +20,7 @@ use crate::{
     event::{self, Clock, Speed},
     interpreter::{Interpreter, RuntimeError, StepEvent},
     ui,
+    widget::memory::TapeWindow,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,6 +93,7 @@ pub struct App {
     pub speed: Speed,
     pub debug: bool,
     size: Size,
+    tape_base: usize,
     quit: bool,
 }
 
@@ -108,6 +110,7 @@ impl App {
             history: History::default(),
             speed: Speed::default(),
             debug,
+            tape_base: 0,
             size: Size::new(80, 24),
             quit: false,
         }
@@ -170,10 +173,21 @@ impl App {
         }
     }
 
+    pub fn tape_window(&self, width: u16) -> TapeWindow {
+        TapeWindow::follow(
+            self.tape_base,
+            self.interpreter.current_ptr(),
+            self.interpreter.memory().len(),
+            width,
+        )
+    }
+
     fn resize(&mut self, size: Size) {
         self.size = size;
         if ui::too_small(size) {
             self.pause();
+        } else {
+            self.tape_base = self.tape_window(size.width).base;
         }
     }
 
@@ -287,6 +301,9 @@ impl App {
     fn advance(&mut self, active: State) {
         match self.interpreter.step() {
             Ok(Some(event)) => {
+                if event.ptr_before != event.ptr_after {
+                    self.tape_base = self.tape_window(self.size.width).base;
+                }
                 self.history.record(event);
                 if !self.interpreter.end() {
                     self.state = active;
@@ -314,6 +331,7 @@ impl App {
             }
         })?;
         self.interpreter.undo(event);
+        self.tape_base = self.tape_window(self.size.width).base;
         self.state = if self.interpreter.total_step_count() == 0 {
             State::Ready
         } else {
@@ -326,6 +344,7 @@ impl App {
     }
 
     fn reset_interpreter(&mut self) {
+        self.tape_base = 0;
         self.history.reset();
         self.interpreter.reset();
         self.state = State::initial(&self.interpreter);

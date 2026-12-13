@@ -67,7 +67,11 @@ fn render_outputs(f: &mut Frame, area: Rect, app: &App) {
     render_input(f, app, chunks[1]);
 
     let mem = app.interpreter.memory();
-    let memory = build_memory(app, mem, SelectItem::Memory);
+    let memory = Memory {
+        window: app.tape_window(chunks[2].width),
+        bytes: mem,
+        ptr: app.interpreter.current_ptr(),
+    };
     f.render_widget(memory, chunks[2]);
 
     let bytes = app.interpreter.output();
@@ -261,24 +265,6 @@ where
     Paragraph::new(content)
         .style(get_style_base(app, item, DEFAULT_COLOR, DISABLED_COLOR))
         .wrap(Wrap { trim: false })
-        .block(
-            Block::bordered()
-                .title(label)
-                .padding(Padding::horizontal(1))
-                .style(get_style_base(app, item, APP_COLOR, DEFAULT_COLOR)),
-        )
-}
-
-fn build_memory<'a>(app: &'a App, mem: &'a [u8], item: SelectItem) -> Memory<'a> {
-    let cur_ptr = app.interpreter.current_ptr();
-    let label = format!("Memory @{cur_ptr} ({} cells)", mem.len());
-    Memory::new(mem, cur_ptr)
-        .style(get_style_base(app, item, DEFAULT_COLOR, DISABLED_COLOR))
-        .ptr_style(
-            Style::default()
-                .fg(APP_COLOR)
-                .add_modifier(Modifier::UNDERLINED),
-        )
         .block(
             Block::bordered()
                 .title(label)

@@ -181,7 +181,8 @@ fn sample_displays_current_address_and_output_byte_count() {
         }
         for (width, height) in [(80, 24), (120, 40)] {
             let view = screen(&app, width, height);
-            assert!(view.contains(&format!("Memory @{ptr} (30000 cells)")));
+            assert_eq!(app.interpreter.current_ptr(), ptr);
+            assert!(view.contains(&format!("{ptr:02}")));
             assert!(view.contains(&format!("Output ({} B)", output.len())));
             assert!(view.contains(&format!("│ {output} ")));
         }
