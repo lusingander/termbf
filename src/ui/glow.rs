@@ -18,9 +18,24 @@ pub(super) fn tape(buf: &mut Buffer, parts: &Layout, app: &App) {
             continue;
         };
         let t = pulse.progress();
+        let active = event.ptr_after == app.interpreter.current_ptr();
+        let base = if active { GOLD } else { PANEL };
         let color = match event.change {
             Change::Write { before, after } if before.wrapping_sub(1) == after => {
-                Color::Rgb(255, 137, 105)
+                let coral = Color::Rgb(255, 137, 105);
+                // Let the pulse expand into the padding, never into a neighboring cell.
+                let radius = (parts.tape.width / window.count as u16 / 2).min(8);
+                let front = 1. + t * f32::from(radius - 1);
+                for distance in 1..radius {
+                    let strength = (1. - (f32::from(distance) - front).abs()).max(0.) * (1. - t);
+                    if strength > 0. {
+                        for col in [x - 1 - distance, x + distance] {
+                            buf[(col, parts.tape.bottom() - 1)]
+                                .set_bg(blend(base, coral, strength));
+                        }
+                    }
+                }
+                coral
             }
             Change::Write { .. } => MINT,
             Change::Move => {
@@ -43,8 +58,6 @@ pub(super) fn tape(buf: &mut Buffer, parts: &Layout, app: &App) {
             Change::Input { .. } => blend(CYAN, Color::Rgb(255, 255, 255), 0.4),
             Change::Output { .. } => Color::Rgb(255, 250, 205),
         };
-        let active = event.ptr_after == app.interpreter.current_ptr();
-        let base = if active { GOLD } else { PANEL };
         let strength = if active { 1. - t } else { 0.35 * (1. - t) };
         for row in parts.tape.bottom() - 2..parts.tape.bottom() {
             for col in x - 1..=x {
