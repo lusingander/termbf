@@ -60,6 +60,7 @@ pub enum View {
 pub struct App {
     pub view: View,
     pub focus: bool,
+    pub help_scroll: Option<usize>,
     pub state: State,
     pub rewind_notice: Option<&'static str>,
     pub edit_state: EditState,
@@ -100,6 +101,7 @@ impl App {
             speed: Speed::default(),
             view: View::Trace,
             focus: false,
+            help_scroll: None,
             value_format: ValueFormat::Hex,
             debug,
             tape_base: 0,
@@ -208,6 +210,20 @@ impl App {
             return;
         }
 
+        if let Some(offset) = self.help_scroll {
+            let last = ui::help::max_scroll(self, self.size.height);
+            self.help_scroll = match key {
+                key_code!(KeyCode::Esc) | key_code_char!('?') => None,
+                key_code!(KeyCode::Up) => Some(offset.min(last).saturating_sub(1)),
+                key_code!(KeyCode::Down) => Some((offset + 1).min(last)),
+                key_code_char!('c', Ctrl) => {
+                    self.quit = true;
+                    None
+                }
+                _ => Some(offset),
+            };
+            return;
+        }
         self.rewind_notice = None;
         self.motion.interrupt();
         if self.edit_state == EditState::EditInput {
@@ -231,6 +247,10 @@ impl App {
             key_code_char!('q') | key_code_char!('c', Ctrl) => self.quit = true,
             key_code!(KeyCode::Esc) if self.focus => self.focus = false,
             key_code!(KeyCode::Esc) => self.pause(),
+            key_code_char!('?') => {
+                self.pause();
+                self.help_scroll = Some(0);
+            }
             key_code_char!('f') => self.focus = !self.focus,
             key_code_char!(' ') => self.toggle_playback(),
             key_code!(KeyCode::Up) => self.speed.faster(),

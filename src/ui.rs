@@ -1,6 +1,7 @@
 mod banner;
 mod bits;
 mod glow;
+pub(crate) mod help;
 mod output;
 mod source;
 mod trace;
@@ -118,6 +119,9 @@ pub fn render(f: &mut Frame, app: &App) {
         area,
         Style::new().bg(Color::Rgb(13, 19, 27)).fg(Color::White),
     );
+    if let Some(offset) = app.help_scroll {
+        return help::render(f, app, offset);
+    }
     let parts = Layout::new(area.as_size(), app);
     if !parts.header.is_empty() {
         render_header(f, parts.header, app);
@@ -189,7 +193,7 @@ pub fn render(f: &mut Frame, app: &App) {
     }
     if !parts.footer.is_empty() {
         f.render_widget(
-            Line::from(help(app, parts.output)).style(Style::new().bg(PANEL).fg(MINT)),
+            Line::from(hints(app, parts.output)).style(Style::new().bg(PANEL).fg(MINT)),
             parts.footer,
         );
     }
@@ -360,7 +364,7 @@ fn render_input(f: &mut Frame, area: Rect, app: &App) {
     f.render_widget(Line::from(spans), area);
 }
 
-fn help(app: &App, output: Rect) -> String {
+fn hints(app: &App, output: Rect) -> String {
     let width = output.width;
     if app.edit_state == EditState::EditInput {
         return " Esc apply   Ctrl+C quit".into();
@@ -384,6 +388,7 @@ fn help(app: &App, output: Rect) -> String {
     } else {
         "a FX:off"
     });
+    hints.extend(["m view", "v value", "f focus"]);
     if !app.output.following() {
         hints.insert(0, "End tail");
     }
@@ -392,12 +397,12 @@ fn help(app: &App, output: Rect) -> String {
     }
     let mut text = String::from(" ");
     for hint in hints {
-        if text.width() + hint.width() + 8 <= usize::from(width) {
+        if text.width() + hint.width() + 16 <= usize::from(width) {
             text.push_str(hint);
             text.push_str("  ");
         }
     }
-    text.push_str("q quit");
+    text.push_str("? help  q quit");
     text
 }
 

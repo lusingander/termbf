@@ -801,3 +801,45 @@ fn focus_retains_status_errors_and_rewind_notices() {
     assert!(!app.focus);
     assert!(matches!(app.state, State::Error(_)));
 }
+
+#[test]
+fn help_pauses_captures_keys_and_closes_before_focus() {
+    let mut app = test_app("+[]");
+    app.resize(Size::new(24, 8));
+    press(&mut app, KeyCode::Right);
+    press(&mut app, KeyCode::Char('f'));
+    press(&mut app, KeyCode::Char(' '));
+    press(&mut app, KeyCode::Char('?'));
+    assert_eq!(app.state, State::Paused);
+    assert!(screen(&app, 24, 8).contains("Show bits"));
+    for ch in " rmvfqa".chars() {
+        press(&mut app, KeyCode::Char(ch));
+    }
+    for _ in 0..20 {
+        press(&mut app, KeyCode::Down);
+    }
+    assert!(screen(&app, 24, 8).contains("Quit"));
+    assert_eq!(app.speed.rate(), 16);
+    assert_eq!(app.view, View::Trace);
+    assert!(app.motion.enabled());
+    assert!(!app.quit);
+    press(&mut app, KeyCode::Esc);
+    assert!(app.focus && app.help_scroll.is_none());
+    press(&mut app, KeyCode::Esc);
+    assert!(!app.focus);
+    assert_eq!(app.state, State::Paused);
+    assert_eq!(app.interpreter.total_step_count(), 1);
+}
+
+#[test]
+fn view_shortcuts_are_literal_input_while_editing() {
+    let mut app = test_app(",.");
+    for ch in "imvf?".chars() {
+        press(&mut app, KeyCode::Char(ch));
+    }
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.interpreter.unread_input(), b"mvf?");
+    assert_eq!(app.view, View::Trace);
+    assert_eq!(app.value_format, ValueFormat::Hex);
+    assert!(!app.focus && app.help_scroll.is_none());
+}

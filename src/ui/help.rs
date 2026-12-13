@@ -1,0 +1,90 @@
+use ratatui::{Frame, layout::Rect, style::Stylize, text::Line};
+
+use super::{App, MINT, MUTED, PANEL, State, View, glow};
+
+fn shortcuts(app: &App) -> [(&'static str, &'static str); 15] {
+    let play = match app.state {
+        State::Done if app.interpreter.total_step_count() == 0 => "Empty program",
+        State::Done => "Replay",
+        State::Error(_) => "Unavailable",
+        State::Paused => "Resume",
+        _ => "Play",
+    };
+    let view = match app.view {
+        View::Trace => "Show bits",
+        View::Bits => "Show trace",
+    };
+    [
+        ("Space", play),
+        ("← / →", "Back / step"),
+        ("↑ / ↓", "Change speed"),
+        ("r", "Reset"),
+        ("m", view),
+        ("v", "HEX DEC ASCII"),
+        (
+            "f",
+            if app.focus {
+                "Exit focus"
+            } else {
+                "Focus mode"
+            },
+        ),
+        (
+            "a",
+            if app.motion.enabled() {
+                "Disable FX"
+            } else {
+                "Enable FX"
+            },
+        ),
+        ("PgUp/Dn", "Scroll output"),
+        ("End", "Follow output"),
+        ("i / e", "Input (READY)"),
+        ("Tab", "Select input"),
+        ("Esc", if app.focus { "Exit focus" } else { "Pause" }),
+        ("?", "Show help"),
+        ("q / ^C", "Quit"),
+    ]
+}
+
+pub(crate) fn max_scroll(app: &App, height: u16) -> usize {
+    shortcuts(app)
+        .len()
+        .saturating_sub(usize::from(height.saturating_sub(2)))
+}
+
+pub(super) fn render(f: &mut Frame, app: &App, offset: usize) {
+    let area = f.area();
+    let width = area.width.min(40);
+    let rows = shortcuts(app);
+    let height = area.height.min(rows.len() as u16 + 2);
+    let x = (area.width - width) / 2;
+    let y = (area.height - height) / 2;
+    let row = |i| Rect::new(x, y + i, width, 1);
+    let offset = offset.min(max_scroll(app, height));
+    f.render_widget(
+        Line::from(format!(" HELP   {}", super::status(app.state)))
+            .fg(MINT)
+            .bg(PANEL)
+            .bold(),
+        row(0),
+    );
+    for (i, (key, action)) in rows
+        .into_iter()
+        .skip(offset)
+        .take(usize::from(height - 2))
+        .enumerate()
+    {
+        let label = Line::from(vec![
+            format!(" {key:<8}").fg(glow::GOLD).bold(),
+            action.fg(MINT),
+        ]);
+        f.render_widget(label, row(i as u16 + 1));
+    }
+    let footer = if max_scroll(app, height) > 0 {
+        " ↑↓ scroll   Esc close"
+    } else {
+        " Esc close"
+    };
+    f.render_widget(Line::from(footer).fg(MUTED).bg(PANEL), row(height - 1));
+}
