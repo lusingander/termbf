@@ -23,6 +23,10 @@ pub enum Scene {
     Play,
     Pause,
     Finish,
+    ReturnOutput {
+        byte: u8,
+        addr: usize,
+    },
     Error,
     Reset {
         window: crate::widget::memory::TapeWindow,
@@ -37,6 +41,7 @@ impl Scene {
             Self::Play => 180,
             Self::Pause => 150,
             Self::Finish => 550,
+            Self::ReturnOutput { .. } => 200,
             Self::Error => 260,
             Self::Reset { .. } => 240,
         })

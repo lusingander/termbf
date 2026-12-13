@@ -198,6 +198,33 @@ pub(super) fn transition(buf: &mut Buffer, parts: &Layout, app: &App) {
                 }
             }
         }
+        Some((Scene::ReturnOutput { byte, addr }, t)) => {
+            let Some(target) = window.center(*addr) else {
+                return;
+            };
+            // Carry the removed byte along the title, then lift the light into the cell.
+            let row = parts.output_title.y;
+            let start = 10.;
+            let col = (start + (target as f32 - start) * (t * 1.5).min(1.)).round() as u16;
+            let rise = (t * 3. - 2.).max(0.);
+            let bottom = parts.tape.bottom() - 1;
+            let head = row as f32 - (row - bottom) as f32 * rise;
+            if rise == 0. && buf[(col, row)].symbol() == " " {
+                let ch = if byte.is_ascii_graphic() {
+                    char::from(*byte)
+                } else {
+                    '·'
+                };
+                buf[(col, row)].set_char(ch).set_fg(blend(GOLD, PANEL, t));
+            }
+            for y in bottom..=row {
+                let strength = (1. - (head - y as f32).abs()).max(0.);
+                if strength > 0. {
+                    let cell = &mut buf[(col, y)];
+                    cell.set_bg(blend(cell.bg, Color::Rgb(255, 250, 205), strength * 0.45));
+                }
+            }
+        }
         Some((Scene::Reset { window, trail }, t)) => {
             // Scatter only the old path. The new tape and output are already final.
             for (i, &addr) in trail

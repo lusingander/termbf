@@ -230,7 +230,20 @@ impl App {
             key_code!(KeyCode::End) => self.output.end(),
             key_code!(KeyCode::Left) => {
                 self.pause();
-                self.rewind_notice = self.step_back().err();
+                match self.step_back() {
+                    Ok(StepEvent {
+                        change: Change::Output { byte },
+                        ptr_before,
+                        ..
+                    }) => {
+                        self.motion.transition(Scene::ReturnOutput {
+                            byte,
+                            addr: ptr_before,
+                        });
+                    }
+                    Ok(_) => {}
+                    Err(reason) => self.rewind_notice = Some(reason),
+                }
             }
             key_code!(KeyCode::Right) => self.step_forward(),
             key_code_char!('a') => self.motion.toggle(),
