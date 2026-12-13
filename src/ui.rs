@@ -32,6 +32,8 @@ pub fn too_small(size: Size) -> bool {
 }
 
 struct Layout {
+    header: Rect,
+    footer: Rect,
     source: Rect,
     trace_title: Rect,
     trace: Rect,
@@ -54,11 +56,14 @@ impl Layout {
                 || !app.input_input.value().is_empty()
                 || app.edit_state != EditState::None,
         );
-        let title = u16::from(normal);
+        let title = u16::from(normal && !app.focus);
+        let header = u16::from(!app.focus || matches!(app.state, State::Error(_)));
+        let footer = u16::from(
+            !app.focus || app.rewind_notice.is_some() || app.edit_state == EditState::EditInput,
+        );
         let tape = if normal && height >= 30 { 3 } else { 2 };
         let detail = u16::from(height >= 10 && width >= 36);
-        // Header, output title and footer always occupy one row each.
-        let body = height - 3 - title - tape - detail - input - debug;
+        let body = height - header - footer - 1 - title - tape - detail - input - debug;
         let (source, output) = if normal {
             match height {
                 30.. => (5, 4),
@@ -69,18 +74,22 @@ impl Layout {
             let source = (body / 2).clamp(1, 3);
             (source, (body - source).min(2))
         };
-        let banner = if normal && height >= 24 && (input == 0 || height >= 25) {
+        let source = if app.focus { source.min(3) } else { source };
+        let banner_height = if app.focus { 20 } else { 24 };
+        let banner = if normal && height >= banner_height + input {
             4
         } else {
             0
         };
-        let mut y = 1;
+        let mut y = header;
         let mut rows = |n| {
             let area = Rect::new(0, y, width, n);
             y += n;
             area
         };
         Self {
+            header: Rect::new(0, 0, width, header),
+            footer: Rect::new(0, height - footer, width, footer),
             source: rows(source),
             trace_title: rows(title),
             trace: rows(body - source - output - banner),
@@ -110,9 +119,9 @@ pub fn render(f: &mut Frame, app: &App) {
         Style::new().bg(Color::Rgb(13, 19, 27)).fg(Color::White),
     );
     let parts = Layout::new(area.as_size(), app);
-    let header = Rect::new(0, 0, area.width, 1);
-    let footer = Rect::new(0, area.height - 1, area.width, 1);
-    render_header(f, header, app);
+    if !parts.header.is_empty() {
+        render_header(f, parts.header, app);
+    }
     f.render_widget(Paragraph::new(source_text(app, parts.source)), parts.source);
     let vm = &app.interpreter;
     let memory = Memory {
@@ -137,14 +146,16 @@ pub fn render(f: &mut Frame, app: &App) {
     if parts.input.height > 0 {
         render_input(f, parts.input, app);
     }
+    let label = if parts.header.is_empty() {
+        status(app.state)
+    } else {
+        "OUTPUT"
+    };
+    let scroll = if app.output.following() { "" } else { " ↑" };
     band(
         f,
         parts.output_title,
-        if app.output.following() {
-            "OUTPUT"
-        } else {
-            "OUTPUT ↑"
-        },
+        &format!("{label}{scroll}"),
         &format!("{} B", vm.output().len()),
     );
     let glyph = banner::render(f.buffer_mut(), parts.banner, vm.output());
@@ -176,10 +187,12 @@ pub fn render(f: &mut Frame, app: &App) {
             parts.debug,
         );
     }
-    f.render_widget(
-        Line::from(help(app, parts.output)).style(Style::new().bg(PANEL).fg(MINT)),
-        footer,
-    );
+    if !parts.footer.is_empty() {
+        f.render_widget(
+            Line::from(help(app, parts.output)).style(Style::new().bg(PANEL).fg(MINT)),
+            parts.footer,
+        );
+    }
 }
 
 fn band(f: &mut Frame, area: Rect, label: &str, value: &str) {
@@ -196,22 +209,27 @@ fn band(f: &mut Frame, area: Rect, label: &str, value: &str) {
     );
 }
 
-fn render_header(f: &mut Frame, area: Rect, app: &App) {
-    let status = match app.state {
+fn status(state: State) -> &'static str {
+    match state {
         State::Ready => "READY",
         State::Running => "RUNNING",
         State::Paused => "PAUSED",
         State::Done => "DONE",
-        State::Error(error) => {
-            f.render_widget(
-                Line::from(format!(" ERROR {error}   {}/s", app.speed.rate()))
-                    .red()
-                    .bold(),
-                area,
-            );
-            return;
-        }
-    };
+        State::Error(_) => "ERROR",
+    }
+}
+
+fn render_header(f: &mut Frame, area: Rect, app: &App) {
+    if let State::Error(error) = app.state {
+        f.render_widget(
+            Line::from(format!(" ERROR {error}   {}/s", app.speed.rate()))
+                .red()
+                .bold(),
+            area,
+        );
+        return;
+    }
+    let status = status(app.state);
     let steps = app.interpreter.total_step_count();
     let speed = app.speed.rate();
     let status_color = match app.motion.scene() {

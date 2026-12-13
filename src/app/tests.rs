@@ -780,3 +780,24 @@ fn reverse_output_respects_motion_settings_resize_and_immediate_replay() {
         assert_eq!(screen(&app, size.width, size.height), before);
     }
 }
+
+#[test]
+fn focus_retains_status_errors_and_rewind_notices() {
+    let mut app = test_app("+>");
+    press(&mut app, KeyCode::Char('f'));
+    press(&mut app, KeyCode::Left);
+    let view = screen(&app, 24, 8);
+    assert!(view.contains("At start of program"));
+    assert!(view.contains("READY"));
+    press(&mut app, KeyCode::Right);
+    let view = screen(&app, 80, 24);
+    assert!(view.contains("PAUSED"));
+    for hidden in ["termbf", "TRACE", "q quit"] {
+        assert!(!view.contains(hidden));
+    }
+    press(&mut app, KeyCode::Right);
+    assert!(screen(&app, 80, 24).contains("ERROR 1:2"));
+    press(&mut app, KeyCode::Esc);
+    assert!(!app.focus);
+    assert!(matches!(app.state, State::Error(_)));
+}

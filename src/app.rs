@@ -59,6 +59,7 @@ pub enum View {
 
 pub struct App {
     pub view: View,
+    pub focus: bool,
     pub state: State,
     pub rewind_notice: Option<&'static str>,
     pub edit_state: EditState,
@@ -98,6 +99,7 @@ impl App {
             motion: motion::Motion::default(),
             speed: Speed::default(),
             view: View::Trace,
+            focus: false,
             value_format: ValueFormat::Hex,
             debug,
             tape_base: 0,
@@ -227,7 +229,9 @@ impl App {
 
         match key {
             key_code_char!('q') | key_code_char!('c', Ctrl) => self.quit = true,
+            key_code!(KeyCode::Esc) if self.focus => self.focus = false,
             key_code!(KeyCode::Esc) => self.pause(),
+            key_code_char!('f') => self.focus = !self.focus,
             key_code_char!(' ') => self.toggle_playback(),
             key_code!(KeyCode::Up) => self.speed.faster(),
             key_code!(KeyCode::Down) => self.speed.slower(),
