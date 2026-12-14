@@ -23,9 +23,31 @@ pub(super) fn source_text(app: &App, area: Rect) -> Text<'_> {
     let line = active.map_or(0, |pos| pos.line);
     let height = usize::from(area.height);
     let count = program.lines().len();
-    let top = line
-        .saturating_sub(height / 2)
-        .min(count.saturating_sub(height));
+    let rows = program.lines().enumerate();
+    let visible: Vec<_> = if matches!(height, 2 | 3) {
+        // Prefer the next line in a two-row window. Backfill at EOF.
+        let previous = rows
+            .take(line)
+            .rev()
+            .filter(|(_, (_, text))| !text.trim().is_empty());
+        let mut visible: Vec<_> = program
+            .lines()
+            .enumerate()
+            .skip(line)
+            .filter(|(_, (_, text))| !text.trim().is_empty())
+            .take(height)
+            .collect();
+        for row in previous.take(height - visible.len().min(2)) {
+            visible.insert(0, row);
+        }
+        visible.truncate(height);
+        visible
+    } else {
+        let top = line
+            .saturating_sub(height / 2)
+            .min(count.saturating_sub(height));
+        rows.skip(top).take(height).collect()
+    };
     let digits = count.to_string().len();
     let width = usize::from(area.width).saturating_sub(digits + 3);
     let focus = active.map(|pos| pos.bytes().start);
@@ -59,11 +81,8 @@ pub(super) fn source_text(app: &App, area: Rect) -> Text<'_> {
         .map(|e| program.instructions[e.pc_before].position.bytes().start)
         .collect();
 
-    let lines = program
-        .lines()
-        .enumerate()
-        .skip(top)
-        .take(height)
+    let lines = visible
+        .into_iter()
         .map(|(i, (start, text))| {
             let current = active.is_some() && i == line;
             let mark = if current { '›' } else { ' ' };
@@ -124,7 +143,12 @@ pub(super) fn source_text(app: &App, area: Rect) -> Text<'_> {
             if right < text.len() {
                 spans.push(Span::styled("…", Color::DarkGray));
             }
-            Line::from(spans)
+            let row = Line::from(spans);
+            if current {
+                row.style(Style::new().bg(super::PANEL))
+            } else {
+                row
+            }
         })
         .collect::<Vec<_>>();
     Text::from(lines)

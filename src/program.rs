@@ -67,7 +67,7 @@ impl Program {
         self.instructions.iter().any(|i| i.op == Op::Input)
     }
 
-    pub fn lines(&self) -> impl ExactSizeIterator<Item = (usize, &str)> {
+    pub fn lines(&self) -> impl ExactSizeIterator<Item = (usize, &str)> + DoubleEndedIterator {
         self.lines
             .iter()
             .map(|range| (range.start, &self.source[range.clone()]))

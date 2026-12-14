@@ -1308,3 +1308,35 @@ fn invalid_startup_can_be_repaired_or_abandoned() {
         }
     }
 }
+
+#[test]
+fn compact_playback_keeps_original_line_numbers_and_comments() {
+    let program = Program::parse(include_str!("../../bf/termbf.bf").into()).unwrap();
+    let mut app = App::new(
+        Interpreter::new(program, b"", DEFAULT_CELLS, false).unwrap(),
+        false,
+    );
+    for _ in 0..741 {
+        app.advance(State::Paused);
+    }
+    for (width, height, expected) in [
+        (80, 24, &[" 2", "›4", " 5"][..]),
+        (60, 18, &["›4", " 5"][..]),
+    ] {
+        let text = screen(&app, width, height);
+        for (i, label) in expected.iter().enumerate() {
+            let row: String = text
+                .chars()
+                .skip((i + 1) * usize::from(width))
+                .take(2)
+                .collect();
+            assert_eq!(row, *label);
+        }
+    }
+    let mut app = test_app("first\n \t\ncomment\n\n+");
+    let compact = screen(&app, 60, 18);
+    assert!(compact.contains(" 3  comment"));
+    assert!(compact.contains("›5  +"));
+    press(&mut app, KeyCode::Char('e'));
+    assert!(screen(&app, 80, 24).contains(" 4  "));
+}
