@@ -1,3 +1,4 @@
+pub(crate) mod editor;
 mod history;
 mod motion;
 
@@ -6,6 +7,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+use crate::program::Program;
+use editor::{Editor, Target};
 use history::History;
 pub(crate) use history::RECENT_LIMIT;
 use laurier::{key_code, key_code_char};
@@ -13,10 +16,9 @@ pub(crate) use motion::Scene;
 use ratatui::{
     Terminal,
     backend::Backend,
-    crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind},
+    crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers},
     layout::Size,
 };
-use tui_input::{Input, backend::crossterm::EventHandler};
 
 use crate::{
     event::{self, Clock, Speed},
@@ -42,13 +44,6 @@ impl State {
             Self::Ready
         }
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EditState {
-    None,
-    InputFocused,
-    EditInput,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,10 +73,10 @@ pub struct App {
     pub help_scroll: Option<usize>,
     pub state: State,
     pub rewind_notice: Option<&'static str>,
-    pub edit_state: EditState,
+    pub editor: Option<Editor>,
+    clipboard: String,
     pub filename: String,
     pub reads_input: bool,
-    pub input_input: Input,
     pub interpreter: Interpreter,
     pub output: ui::OutputView,
     history: History,
@@ -96,19 +91,13 @@ pub struct App {
 
 impl App {
     pub fn new(interpreter: Interpreter, debug: bool) -> App {
-        let input_input = Input::default();
-
         App {
             state: State::initial(&interpreter),
             rewind_notice: None,
-            edit_state: EditState::None,
+            editor: None,
+            clipboard: String::new(),
             filename: String::new(),
-            reads_input: interpreter
-                .program()
-                .instructions
-                .iter()
-                .any(|i| i.op == crate::program::Op::Input),
-            input_input,
+            reads_input: interpreter.program().reads_input(),
             interpreter,
             output: ui::OutputView::new(),
             history: History::default(),
@@ -176,6 +165,16 @@ impl App {
                     }
                     true
                 }
+                Some(Event::Paste(text)) => {
+                    if let Some(editor) = &mut self.editor
+                        && !editor.confirm
+                    {
+                        editor.insert(&text.replace("\r\n", "\n").replace('\r', "\n"));
+                        true
+                    } else {
+                        false
+                    }
+                }
                 Some(Event::Resize(width, height)) => {
                     self.resize(Size::new(width, height));
                     true
@@ -219,7 +218,65 @@ impl App {
         self.motion.clear();
     }
 
+    fn edit_key(&mut self, key: KeyEvent) {
+        let draft = self.editor.as_mut().unwrap();
+        if draft.confirm {
+            match key.code {
+                KeyCode::Char('d') => self.editor = None,
+                KeyCode::Char('c') | KeyCode::Esc => draft.confirm = false,
+                KeyCode::Char('a') => self.apply_edit(),
+                _ => {}
+            }
+        } else if key.code == KeyCode::Esc
+            || (key.code == KeyCode::Enter && key.modifiers.contains(KeyModifiers::CONTROL))
+        {
+            let changed = match draft.target {
+                Target::Source => draft.text != self.interpreter.program().source(),
+                Target::Input => draft.text.as_bytes() != self.interpreter.input(),
+            };
+            if !changed {
+                self.editor = None;
+            } else if key.code == KeyCode::Esc {
+                draft.confirm = true;
+            } else {
+                self.apply_edit();
+            }
+        } else {
+            draft.key(key, &mut self.clipboard);
+        }
+    }
+
+    fn apply_edit(&mut self) {
+        let draft = self.editor.as_mut().unwrap();
+        match draft.target {
+            Target::Source => match Program::parse(draft.text.clone()) {
+                Err(error) => {
+                    draft.confirm = false;
+                    draft.seek(error.position.bytes().start);
+                    draft.error = Some(error.to_string());
+                    return;
+                }
+                Ok(program) => {
+                    self.reads_input = program.reads_input();
+                    self.interpreter.set_program(program);
+                }
+            },
+            Target::Input => {
+                self.interpreter.set_input(draft.text.as_bytes());
+                self.interpreter.reset();
+            }
+        }
+        self.editor = None;
+        self.reset_views();
+    }
+
     fn handle_key_event(&mut self, key: KeyEvent) {
+        if self.editor.is_some() {
+            if !ui::too_small(self.size) {
+                self.edit_key(key);
+            }
+            return;
+        }
         if ui::too_small(self.size) {
             self.quit = matches!(key, key_code_char!('q') | key_code_char!('c', Ctrl));
             return;
@@ -241,23 +298,6 @@ impl App {
         }
         self.rewind_notice = None;
         self.motion.interrupt();
-        if self.edit_state == EditState::EditInput {
-            match key {
-                key_code_char!('c', Ctrl) => {
-                    self.quit = true;
-                }
-                key_code!(KeyCode::Esc) => {
-                    self.reset();
-                    self.interpreter
-                        .set_input(self.input_input.value().as_bytes());
-                }
-                _ => {
-                    self.input_input.handle_event(&Event::Key(key));
-                }
-            }
-            return;
-        }
-
         match key {
             key_code_char!('q') | key_code_char!('c', Ctrl) => self.quit = true,
             key_code!(KeyCode::Esc) if self.focus => self.focus = false,
@@ -299,15 +339,21 @@ impl App {
             key_code_char!('v') => self.value_format = self.value_format.next(),
             key_code_char!('a') => self.motion.toggle(),
             key_code_char!('r') => self.reset_playback(),
-            key_code!(KeyCode::Tab | KeyCode::BackTab) if self.state == State::Ready => {
-                self.edit_state = if self.edit_state == EditState::InputFocused {
-                    EditState::None
+            key_code_char!('e') | key_code_char!('i') => {
+                self.pause();
+                self.motion.clear();
+                let (target, text) = if key.code == KeyCode::Char('e') {
+                    (
+                        Target::Source,
+                        self.interpreter.program().source().to_owned(),
+                    )
                 } else {
-                    EditState::InputFocused
+                    (
+                        Target::Input,
+                        String::from_utf8_lossy(self.interpreter.input()).into_owned(),
+                    )
                 };
-            }
-            key_code_char!('e') | key_code_char!('i') if self.state == State::Ready => {
-                self.edit_state = EditState::EditInput;
+                self.editor = Some(Editor::new(target, text));
             }
             key_code!(KeyCode::Enter) if matches!(self.state, State::Done | State::Error(_)) => {
                 self.reset_playback()
@@ -335,7 +381,6 @@ impl App {
             }
             State::Ready | State::Paused => {}
         }
-        self.edit_state = EditState::None;
         self.state = State::Running;
         self.motion.transition(Scene::Play);
     }
@@ -344,7 +389,6 @@ impl App {
         if matches!(self.state, State::Done | State::Error(_)) {
             return;
         }
-        self.edit_state = EditState::None;
         self.advance(State::Paused);
     }
 
@@ -424,12 +468,15 @@ impl App {
     }
 
     fn reset(&mut self) {
-        self.edit_state = EditState::None;
+        self.interpreter.reset();
+        self.reset_views();
+    }
+
+    fn reset_views(&mut self) {
         self.tape_base = 0;
         self.output = ui::OutputView::new();
         self.motion.clear();
         self.history.reset();
-        self.interpreter.reset();
         self.state = State::initial(&self.interpreter);
     }
 }

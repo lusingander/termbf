@@ -1,6 +1,7 @@
 mod banner;
 mod bars;
 mod bits;
+mod editor;
 mod glow;
 mod heatmap;
 pub(crate) mod help;
@@ -20,7 +21,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 use crate::{
-    app::{App, EditState, Scene, State, View},
+    app::{App, Scene, State, View},
     interpreter::Change,
     widget::memory::{Memory, ascii},
 };
@@ -54,16 +55,10 @@ impl Layout {
         let Size { width, height } = size;
         let normal = width >= 60 && height >= 18;
         let debug = u16::from(app.debug && height >= 12);
-        let input = u16::from(
-            app.reads_input
-                || !app.input_input.value().is_empty()
-                || app.edit_state != EditState::None,
-        );
+        let input = u16::from(app.reads_input || !app.interpreter.input().is_empty());
         let title = u16::from(normal && !app.focus);
         let header = u16::from(!app.focus || matches!(app.state, State::Error(_)));
-        let footer = u16::from(
-            !app.focus || app.rewind_notice.is_some() || app.edit_state == EditState::EditInput,
-        );
+        let footer = u16::from(!app.focus || app.rewind_notice.is_some());
         let tape = if normal && height >= 30 { 3 } else { 2 };
         let detail = u16::from(height >= 10 && width >= 36);
         let body = height - header - footer - 1 - title - tape - detail - input - debug;
@@ -114,13 +109,23 @@ pub fn output_height(size: Size, app: &App) -> u16 {
 pub fn render(f: &mut Frame, app: &App) {
     let area = f.area();
     if too_small(area.as_size()) {
-        f.render_widget(Paragraph::new("q quit  ·  need 24×8"), area);
+        f.render_widget(
+            Paragraph::new(if app.editor.is_some() {
+                "resize to 24×8"
+            } else {
+                "q quit  ·  need 24×8"
+            }),
+            area,
+        );
         return;
     }
     f.buffer_mut().set_style(
         area,
         Style::new().bg(Color::Rgb(13, 19, 27)).fg(Color::White),
     );
+    if let Some(draft) = &app.editor {
+        return editor::render(f, app, draft);
+    }
     if let Some(offset) = app.help_scroll {
         return help::render(f, app, offset);
     }
@@ -336,55 +341,28 @@ fn render_detail(f: &mut Frame, area: Rect, app: &App) {
 }
 
 fn render_input(f: &mut Frame, area: Rect, app: &App) {
-    let editing = app.edit_state == EditState::EditInput;
-    let label = match app.edit_state {
-        EditState::EditInput => " EDIT  ",
-        EditState::InputFocused => "›INPUT ",
-        EditState::None => " INPUT ",
-    };
+    let label = " INPUT ";
     let mut spans = vec![Span::styled(label, MINT)];
     let width = usize::from(area.width) - label.width() - 1;
-    if editing {
-        let input = &app.input_input;
-        let cursor = input.visual_cursor();
-        let mut skipped = 0;
-        let mut value = input.value();
-        for glyph in value.graphemes(true) {
-            if cursor.saturating_sub(skipped) < width {
-                break;
-            }
-            skipped += glyph.width();
-            value = &value[glyph.len()..];
-        }
-        f.set_cursor_position((
-            area.x + (label.width() + cursor.saturating_sub(skipped)) as u16,
-            area.y,
-        ));
-        spans.push(Span::raw(value));
+    let unread = app.interpreter.unread_input();
+    let consumed = app.interpreter.input_pos();
+    let prefix = format!("{consumed} read  ");
+    let room = width.saturating_sub(prefix.width());
+    spans.push(Span::styled(prefix, MUTED));
+    if let Some(byte) = unread.first() {
+        spans.push(Span::styled(format!("{byte:02X} "), Color::Yellow));
+        spans.push(Span::raw(output::input_preview(
+            unread,
+            room.saturating_sub(3),
+        )));
     } else {
-        let unread = app.interpreter.unread_input();
-        let consumed = app.interpreter.input_pos();
-        let prefix = format!("{consumed} read  ");
-        let room = width.saturating_sub(prefix.width());
-        spans.push(Span::styled(prefix, MUTED));
-        if let Some(byte) = unread.first() {
-            spans.push(Span::styled(format!("{byte:02X} "), Color::Yellow));
-            spans.push(Span::raw(output::input_preview(
-                unread,
-                room.saturating_sub(3),
-            )));
-        } else {
-            spans.push(Span::styled("EOF → 00", Color::Yellow));
-        }
+        spans.push(Span::styled("EOF → 00", Color::Yellow));
     }
     f.render_widget(Line::from(spans), area);
 }
 
 fn hints(app: &App, output: Rect) -> String {
     let width = output.width;
-    if app.edit_state == EditState::EditInput {
-        return " Esc apply   Ctrl+C quit".into();
-    }
     if let Some(reason) = app.rewind_notice {
         return format!(" {reason}");
     }
@@ -396,15 +374,12 @@ fn hints(app: &App, output: Rect) -> String {
         State::Done | State::Error(_) => vec![],
     };
     hints.extend(["↑↓ speed", "r reset"]);
-    if app.state == State::Ready {
-        hints.push("i input");
-    }
     hints.push(if app.motion.enabled() {
         "a FX:on"
     } else {
         "a FX:off"
     });
-    hints.extend(["m view", "v value", "f focus"]);
+    hints.extend(["e source", "i input", "m view", "v value", "f focus"]);
     if !app.output.following() {
         hints.insert(0, "End tail");
     }

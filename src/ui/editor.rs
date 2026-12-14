@@ -1,0 +1,179 @@
+use std::collections::HashSet;
+
+use super::*;
+use crate::app::editor::{Editor, Target};
+
+#[derive(Default)]
+struct Brackets {
+    unmatched: HashSet<usize>,
+    pair: Option<(usize, usize)>,
+}
+
+impl Brackets {
+    fn scan(text: &str, cursor: usize) -> Self {
+        let mut brackets = Self::default();
+        let mut stack = Vec::new();
+        for (i, byte) in text.bytes().enumerate() {
+            match byte {
+                b'[' => stack.push(i),
+                b']' => match stack.pop() {
+                    Some(open) if cursor == open || cursor == i => brackets.pair = Some((open, i)),
+                    None => {
+                        brackets.unmatched.insert(i);
+                    }
+                    _ => {}
+                },
+                _ => {}
+            }
+        }
+        brackets.unmatched.extend(stack);
+        brackets
+    }
+
+    fn style(&self, index: usize, glyph: &str) -> Style {
+        if self.unmatched.contains(&index) {
+            return Style::new().white().on_red().bold();
+        }
+        if self.pair.is_some_and(|(a, b)| index == a || index == b) {
+            return Style::new().black().on_yellow().bold();
+        }
+        let color = match glyph.as_bytes()[0] {
+            b'+' | b'-' => MINT,
+            b'>' | b'<' => Color::Cyan,
+            b'[' | b']' => Color::Yellow,
+            b'.' | b',' => Color::Magenta,
+            _ => MUTED,
+        };
+        Style::new().fg(color)
+    }
+}
+
+fn display(glyph: &str) -> &str {
+    match glyph {
+        "\t" => "→",
+        _ if glyph.chars().any(char::is_control) => "�",
+        _ => glyph,
+    }
+}
+
+pub(super) fn render(f: &mut Frame, app: &App, draft: &Editor) {
+    let area = f.area();
+    let row = |y| Rect::new(0, y, area.width, 1);
+    let source = draft.target == Target::Source;
+    let title = if source { "EDIT SOURCE" } else { "EDIT INPUT" };
+    let cursor = draft.cursor();
+    let text = &draft.text;
+    let line = text[..cursor].bytes().filter(|b| *b == b'\n').count();
+    let prefix = text[..cursor].rsplit('\n').next().unwrap();
+    let col: usize = prefix.graphemes(true).map(|g| display(g).width()).sum();
+    let location = if area.width >= 40 {
+        format!("{}:{}", line + 1, prefix.chars().count() + 1)
+    } else {
+        String::new()
+    };
+    band(f, row(0), &format!("{title}   draft"), &location);
+
+    let divider = area.height - (area.height / 3).clamp(3, 8);
+    let height = usize::from(divider - 1);
+    let count = text.bytes().filter(|b| *b == b'\n').count() + 1;
+    let top = line
+        .saturating_sub(height / 2)
+        .min(count.saturating_sub(height));
+    let gutter = count.to_string().len().max(2);
+    let width = area.width as usize - gutter - 2;
+    let scroll = (col + 2).saturating_sub(width);
+    let brackets = source.then(|| Brackets::scan(text, cursor));
+    let selection = draft.selected();
+    let mut offset = 0;
+    for (i, raw) in text.split('\n').enumerate().take(top + height) {
+        let start = offset;
+        offset += raw.len() + 1;
+        if i < top {
+            continue;
+        }
+        let y = (1 + i - top) as u16;
+        let label = format!(" {:>gutter$} ", i + 1);
+        let mut spans = vec![Span::styled(label, if i == line { MINT } else { MUTED })];
+        let mut x = 0;
+        let mut skipped = 0;
+        let body = if i + 1 < count {
+            raw.strip_suffix('\r').unwrap_or(raw)
+        } else {
+            raw
+        };
+        for (byte, glyph) in body.grapheme_indices(true) {
+            let glyph = display(glyph);
+            x += glyph.width();
+            if x <= scroll {
+                skipped = x;
+                continue;
+            }
+            if x - skipped > width {
+                break;
+            }
+            let index = start + byte;
+            let mut style = brackets
+                .as_ref()
+                .map_or(Style::new(), |b| b.style(index, glyph));
+            if selection.contains(&index) {
+                style = style.on_blue();
+            }
+            spans.push(Span::styled(glyph, style));
+        }
+        if selection.contains(&(start + body.len())) {
+            spans.push(Span::raw(" ").on_blue());
+        }
+        if i == line && !draft.confirm {
+            f.set_cursor_position(((gutter + 2 + col - skipped) as u16, y));
+        }
+        f.render_widget(Line::from(spans), row(y));
+    }
+
+    let vm = &app.interpreter;
+    let summary = if area.width >= 40 {
+        format!("{}   {} steps", status(app.state), vm.total_step_count())
+    } else {
+        String::new()
+    };
+    band(f, row(divider), "previous run", &summary);
+    let bottom = area.height - 1;
+    let mut y = divider + 1;
+    if bottom - y >= 4 {
+        f.render_widget(
+            Memory {
+                window: app.tape_window(area.width),
+                bytes: vm.memory(),
+                format: app.value_format,
+                ptr: vm.current_ptr(),
+            },
+            Rect::new(0, y, area.width, 2),
+        );
+        y += 2;
+    }
+    f.render_widget(
+        Line::from(format!(" OUTPUT   {} B", vm.output().len())).fg(MUTED),
+        row(y),
+    );
+    let rows = bottom - y - 1;
+    for (n, value) in app.output.lines(vm.output(), rows).into_iter().enumerate() {
+        f.render_widget(Line::from(value).fg(MINT), row(y + 1 + n as u16));
+    }
+
+    let footer = if draft.confirm {
+        if area.width < 36 {
+            "[a]pply [d]rop [c]ont."
+        } else {
+            " [a] Apply  [d] Discard  [c] Continue"
+        }
+    } else if let Some(error) = &draft.error {
+        error
+    } else {
+        " Esc menu  ^Enter apply  Shift+←→ select  ^C copy  ^V paste  ^Z undo  ^Y redo"
+    };
+    let color = if draft.error.is_some() && !draft.confirm {
+        Color::Red
+    } else {
+        MINT
+    };
+    f.render_widget(Line::from(footer).bg(PANEL).fg(color), row(bottom));
+}

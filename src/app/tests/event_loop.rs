@@ -216,7 +216,7 @@ fn disabling_motion_cancels_deadlines_and_preserves_steps() {
     assert!(!app.motion.enabled());
     press(&mut app, KeyCode::Char('i'));
     press(&mut app, KeyCode::Char('a'));
-    assert_eq!(app.input_input.value(), "a");
+    assert_eq!(app.editor.as_ref().unwrap().text, "a");
     assert!(!app.motion.enabled());
 }
 

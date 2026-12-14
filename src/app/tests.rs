@@ -68,8 +68,7 @@ fn empty_program_stays_done() {
 fn editing_does_not_trigger_playback_shortcuts() {
     let mut app = test_app(",.");
     for key in [
-        KeyCode::Tab,
-        KeyCode::Char('e'),
+        KeyCode::Char('i'),
         KeyCode::Char('q'),
         KeyCode::Char(' '),
         KeyCode::Char('r'),
@@ -77,6 +76,7 @@ fn editing_does_not_trigger_playback_shortcuts() {
         KeyCode::Char('x'),
         KeyCode::Right,
         KeyCode::Esc,
+        KeyCode::Char('a'),
     ] {
         press(&mut app, key);
     }
@@ -221,10 +221,10 @@ fn edited_utf8_input_survives_reset_and_replay() {
     let vm = Interpreter::new(program, b"", 1, true).unwrap();
     let mut app = App::new(vm, false);
     for key in [
-        KeyCode::Tab,
-        KeyCode::Char('e'),
+        KeyCode::Char('i'),
         KeyCode::Char('あ'),
         KeyCode::Esc,
+        KeyCode::Char('a'),
     ] {
         app.handle_key_event(KeyEvent::from(key));
     }
@@ -342,7 +342,8 @@ fn paging_pins_old_output_until_end_or_reset() {
 fn tiny_and_compact_layouts_fit_even_while_editing() {
     let mut app = test_app(",.");
     press(&mut app, KeyCode::Char('i'));
-    app.input_input = Input::new("あ👩‍💻e\u{301}".repeat(40));
+    let text = "あ👩‍💻e\u{301}".repeat(40);
+    app.editor.as_mut().unwrap().insert(&text);
     for (width, height) in [
         (0, 0),
         (0, 8),
@@ -361,16 +362,14 @@ fn tiny_and_compact_layouts_fit_even_while_editing() {
         if width >= 24 && height >= 8 {
             assert!(view.contains("EDIT"));
             assert!(view.contains("OUTPUT"));
-            assert!(view.contains("Esc apply"));
+            assert!(view.contains("Esc menu"));
         } else if width > 0 && height > 0 {
-            assert!(view.starts_with('q'));
+            assert!(view.starts_with('r'));
         }
     }
     press(&mut app, KeyCode::Esc);
-    assert_eq!(
-        app.interpreter.unread_input(),
-        app.input_input.value().as_bytes()
-    );
+    press(&mut app, KeyCode::Char('a'));
+    assert_eq!(app.interpreter.unread_input(), text.as_bytes());
 }
 
 #[test]
@@ -838,6 +837,7 @@ fn view_shortcuts_are_literal_input_while_editing() {
         press(&mut app, KeyCode::Char(ch));
     }
     press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Char('a'));
     assert_eq!(app.interpreter.unread_input(), b"mvf?");
     assert_eq!(app.view, View::Trace);
     assert_eq!(app.value_format, ValueFormat::Hex);
