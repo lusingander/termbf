@@ -11,8 +11,8 @@ pub struct Pulse {
     pub event: StepEvent,
     pub age: Duration,
     duration: Duration,
-    pub shifted: bool,
-    pub fast: bool,
+    shifted: bool,
+    fast: bool,
     pub steps_ago: usize,
     pending: bool,
 }

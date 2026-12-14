@@ -69,46 +69,21 @@ pub(super) fn tape(buf: &mut Buffer, parts: &Layout, app: &App) {
         let active = event.ptr_after == app.interpreter.current_ptr();
         let base = if active { theme.active } else { theme.panel };
         let color = theme.change(event.change);
-        match event.change {
-            Change::Write { before, after } if before.wrapping_sub(1) == after => {
-                // Let the pulse expand into the padding, never into a neighboring cell.
-                let radius = (parts.tape.width / window.count as u16 / 2).min(8);
-                let front = 1. + t * f32::from(radius - 1);
-                for distance in 1..radius {
-                    let strength = (1. - (f32::from(distance) - front).abs()).max(0.) * (1. - t);
-                    if strength > 0. {
-                        for col in [x - 1 - distance, x + distance] {
-                            let cell = &mut buf[(col, parts.tape.bottom() - 1)];
-                            cell.set_bg(blend(cell.bg, color, strength));
-                        }
+        if let Change::Write { before, after } = event.change
+            && before.wrapping_sub(1) == after
+        {
+            // Let the pulse expand into the padding, never into a neighboring cell.
+            let radius = (parts.tape.width / window.count as u16 / 2).min(8);
+            let front = 1. + t * f32::from(radius - 1);
+            for distance in 1..radius {
+                let strength = (1. - (f32::from(distance) - front).abs()).max(0.) * (1. - t);
+                if strength > 0. {
+                    for col in [x - 1 - distance, x + distance] {
+                        let cell = &mut buf[(col, parts.tape.bottom() - 1)];
+                        cell.set_bg(blend(cell.bg, color, strength));
                     }
                 }
             }
-            Change::Move => {
-                if app.view == View::Trace
-                    && !pulse.shifted
-                    && pulse.steps_ago == 0
-                    && parts.trace.height > 0
-                    && let Some(start) = window.center(event.ptr_before)
-                {
-                    let head = start as f32 + (x as f32 - start as f32) * pulse.travel();
-                    for col in start.min(x)..=start.max(x) {
-                        let intensity = if pulse.fast {
-                            0.35 * (1. - t)
-                        } else {
-                            (1. - (head - col as f32).abs() / 4.).max(0.) * (1. - t)
-                        };
-                        if intensity > 0. {
-                            buf[(col, parts.trace.bottom() - 1)].set_bg(blend(
-                                theme.panel,
-                                color,
-                                intensity,
-                            ));
-                        }
-                    }
-                }
-            }
-            _ => {}
         }
         let strength = if active { 1. - t } else { 0.35 * (1. - t) };
         highlight_cell(buf, parts, app, x, blend(base, color, strength));

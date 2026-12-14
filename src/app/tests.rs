@@ -682,6 +682,65 @@ fn sample_trace_shows_the_staircase_loop_exit_and_output() {
 }
 
 #[test]
+fn trace_move_counts_follow_direction_and_yield_to_writes() {
+    let program = Program::parse(">>>+<<<".into()).unwrap();
+    let mut app = App::new(Interpreter::new(program, b"", 8, false).unwrap(), false);
+    app.motion.set_enabled(false);
+    let bottom = |app: &App| {
+        screen(app, 80, 24)
+            .chars()
+            .skip(12 * 80)
+            .take(80)
+            .collect::<String>()
+    };
+    app.advance(State::Paused);
+    assert!(!bottom(&app).contains('→'));
+    app.advance(State::Paused);
+    assert!(bottom(&app).contains("→2"));
+    app.advance(State::Paused);
+    assert!(bottom(&app).contains("→3"));
+    app.advance(State::Paused);
+    let row = bottom(&app);
+    assert!(row.contains('+') && !row.contains("→3"));
+    for _ in 0..3 {
+        app.advance(State::Paused);
+    }
+    app.monochrome = true;
+    assert!(bottom(&app).contains("←3"));
+    app.step_back().unwrap();
+    assert!(bottom(&app).contains("←2"));
+}
+
+#[test]
+fn trace_wake_rises_with_its_braille_row_and_preserves_the_settled_path() {
+    let program = Program::parse(">++++".into()).unwrap();
+    let mut app = App::new(Interpreter::new(program, b"", 8, false).unwrap(), false);
+    app.speed.faster();
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    let mut draw = |app: &App| {
+        terminal.draw(|f| ui::render(f, app)).unwrap();
+        terminal.backend().buffer().clone()
+    };
+    for _ in 0..4 {
+        app.advance(State::Running);
+    }
+    let first = draw(&app);
+    assert_ne!(first[(10, 12)].bg, app.theme.background);
+    app.advance(State::Running);
+    let next = draw(&app);
+    assert_ne!(next[(10, 11)].bg, app.theme.background);
+    assert_eq!(next[(10, 12)].bg, app.theme.background);
+    assert_eq!(next[(17, 12)].symbol(), "+");
+    assert_eq!(next[(17, 12)].fg, app.theme.add);
+    app.motion.drawn();
+    app.motion.elapse(Duration::from_millis(320));
+    let settled = draw(&app);
+    assert_eq!(settled[(10, 11)].bg, app.theme.background);
+    assert_eq!(settled[(10, 11)].symbol(), next[(10, 11)].symbol());
+    assert_eq!(settled[(10, 11)].symbol(), "⣀");
+}
+
+#[test]
 fn trace_prioritizes_recent_bytes_and_restores_the_previous_frame() {
     let mut app = test_app("[],.,.");
     app.interpreter.set_input(b" \xff");
@@ -843,15 +902,29 @@ fn pointer_trail_moves_without_changing_the_committed_address() {
         let window = app.tape_window(80);
         let x = window.center(from).unwrap();
         terminal.draw(|f| ui::render(f, &app)).unwrap();
-        assert_eq!(terminal.backend().buffer()[(x, 12)].bg, app.theme.movement);
+        let head = terminal.backend().buffer()[(x, 12)].bg;
+        let middle = (x + window.center(to).unwrap()) / 2;
+        assert_ne!(head, app.theme.background);
+        assert_eq!(
+            terminal.backend().buffer()[(middle, 12)].bg,
+            app.theme.background
+        );
         app.motion.elapse(Duration::from_millis(60));
         terminal.draw(|f| ui::render(f, &app)).unwrap();
         let buf = terminal.backend().buffer();
-        assert_eq!(buf[(x, 12)].bg, app.theme.background);
+        assert_ne!(buf[(x, 12)].bg, head);
+        assert_ne!(buf[(x, 12)].bg, app.theme.background);
+        assert_ne!(buf[(middle, 12)].bg, app.theme.background);
         assert_eq!(app.interpreter.current_ptr(), to);
         assert_eq!(
             buf[(window.center(to).unwrap(), 13)].symbol(),
             to.to_string()
+        );
+        app.motion.elapse(Duration::from_millis(260));
+        terminal.draw(|f| ui::render(f, &app)).unwrap();
+        assert_eq!(
+            terminal.backend().buffer()[(x, 12)].bg,
+            app.theme.background
         );
     }
 }

@@ -1,4 +1,8 @@
-use ratatui::{buffer::Buffer, layout::Rect, style::Color};
+use ratatui::{
+    buffer::Buffer,
+    layout::Rect,
+    style::{Color, Style},
+};
 
 use crate::{
     app::{App, RECENT_LIMIT},
@@ -9,7 +13,7 @@ use crate::{
 use super::{ColorTheme, glow};
 
 fn shade(theme: &ColorTheme, color: Color, age: usize, capacity: usize) -> Color {
-    glow::blend(color, theme.background, 0.8 * age as f32 / capacity as f32)
+    glow::blend(color, theme.background, 0.68 * age as f32 / capacity as f32)
 }
 
 // Each terminal cell holds two columns of four dots, numbered by Braille convention.
@@ -32,6 +36,7 @@ fn dot(buf: &mut Buffer, x: u16, y: u16, row: usize, horizontal: bool, color: Co
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Layer {
+    Move,
     Write,
     Branch,
     Io,
@@ -44,12 +49,21 @@ pub(super) fn render(buf: &mut Buffer, area: Rect, window: TapeWindow, app: &App
     let theme = &app.theme;
     for address in window.base..window.base + window.count {
         let x = area.x + window.center(address).unwrap();
-        let guide = if address == app.interpreter.current_ptr() {
-            glow::blend(theme.guide, theme.active, 0.35)
-        } else {
-            theme.guide
-        };
+        let active = address == app.interpreter.current_ptr();
         for y in area.top()..area.bottom() {
+            let mut guide = theme.guide;
+            if active {
+                let depth = f32::from(y + 1 - area.top()) / f32::from(area.height);
+                guide = glow::blend(guide, theme.active, 0.15 + 0.4 * depth);
+                for col in x - 1..=x + 1 {
+                    let weight = if col == x { 0.12 } else { 0.06 };
+                    buf[(col, y)].set_bg(glow::blend(
+                        theme.background,
+                        theme.active,
+                        weight * depth,
+                    ));
+                }
+            }
             buf[(x, y)].set_char('┊').set_fg(guide);
         }
     }
@@ -58,6 +72,7 @@ pub(super) fn render(buf: &mut Buffer, area: Rect, window: TapeWindow, app: &App
     let events: Vec<_> = app.recent().take(capacity).collect();
 
     draw_paths(buf, area, window, &events, capacity, theme);
+    draw_trail(buf, area, window, app);
     draw_marks(buf, area, window, &events, capacity, theme);
 }
 
@@ -95,6 +110,41 @@ fn draw_paths(
     }
 }
 
+// Follow the same four instructions per row as the Braille path. Draw the
+// light before labels so a passing head cannot obscure writes or I/O.
+fn draw_trail(buf: &mut Buffer, area: Rect, window: TapeWindow, app: &App) {
+    if app.monochrome {
+        return;
+    }
+    let theme = &app.theme;
+    for (pulse, fade) in app.motion.trail() {
+        let row = (pulse.steps_ago / 4) as u16;
+        if row >= area.height {
+            continue;
+        }
+        let (Some(from), Some(to)) = (
+            window.center(pulse.event.ptr_before),
+            window.center(pulse.event.ptr_after),
+        ) else {
+            continue;
+        };
+        let y = area.bottom() - 1 - row;
+        let head = from as f32 + (to as f32 - from as f32) * pulse.travel();
+        for col in from.min(to)..=from.max(to) {
+            let delta = (head - col as f32) * (to as f32 - from as f32).signum();
+            let core = (1. - delta.abs() / 3.).max(0.) * (1. - pulse.progress());
+            let tail = if delta >= 0. { fade } else { 0. };
+            let cell = &mut buf[(area.x + col, y)];
+            cell.set_bg(glow::blend(
+                cell.bg,
+                theme.movement,
+                0.18 * tail + 0.28 * core,
+            ));
+            cell.set_fg(glow::blend(cell.fg, theme.flash, 0.25 * tail + 0.7 * core));
+        }
+    }
+}
+
 fn draw_marks(
     buf: &mut Buffer,
     area: Rect,
@@ -114,12 +164,32 @@ fn draw_marks(
         let tint = theme.change(event.change);
         let color = shade(theme, tint, age, capacity);
         let (priority, symbol) = match event.change {
-            Change::Move => continue,
+            Change::Move => {
+                let right = event.ptr_after > event.ptr_before;
+                let same_direction = |e: &StepEvent| {
+                    e.change == Change::Move && (e.ptr_after > e.ptr_before) == right
+                };
+                if age > 0 && same_direction(events[age - 1]) {
+                    continue;
+                }
+                // Count visible history even when the run began off the tape window.
+                let count = events[age..]
+                    .iter()
+                    .take_while(|e| same_direction(e))
+                    .count();
+                if count < 2 {
+                    continue;
+                }
+                let arrow = if right { '→' } else { '←' };
+                (Layer::Move, format!("{arrow}{count}"))
+            }
             Change::Write { before, after } => {
                 let delta = after.wrapping_sub(before);
                 let sign = if delta == 1 { '+' } else { '-' };
                 for col in x.saturating_sub(1).max(area.left())..=(x + 1).min(area.right() - 1) {
                     dot(buf, col, y, 3 - age % 4, true, color);
+                    let weight = if col == x { 0.22 } else { 0.11 };
+                    buf[(col, y)].set_bg(glow::blend(theme.background, color, weight));
                 }
                 run += 1;
                 if age > 0
@@ -164,12 +234,14 @@ fn draw_marks(
     // Place I/O first, then jumps and signs. Within each group the newest wins.
     marks.sort_by_key(|&(priority, age, ..)| (std::cmp::Reverse(priority), age));
     let mut used = Vec::new();
-    for (priority, _, x, y, symbol, color) in marks {
+    for (priority, age, x, y, symbol, color) in marks {
         let len = symbol.chars().count() as u16;
-        let offsets: &[i16] = if priority == Layer::Write {
-            &[2, -1 - len as i16]
-        } else {
-            &[0, 1, -1, 2, -2, 3, -3]
+        let left = -1 - len as i16;
+        let offsets: &[i16] = match priority {
+            Layer::Move if events[age].ptr_after > events[age].ptr_before => &[2],
+            Layer::Move => &[left],
+            Layer::Write => &[2, left],
+            Layer::Io | Layer::Branch => &[0, 1, -1, 2, -2, 3, -3],
         };
         for &offset in offsets {
             let Some(col) = x.checked_add_signed(offset) else {
@@ -178,10 +250,16 @@ fn draw_marks(
             if col < area.left()
                 || area.right().saturating_sub(col) < len
                 || (col..col + len).any(|c| used.contains(&(c, y)))
+                || (priority == Layer::Move
+                    && (col..col + len).any(|c| buf[(c, y)].symbol() != " "))
             {
                 continue;
             }
-            buf.set_string(col, y, &symbol, color);
+            let mut style = Style::new().fg(color).bg(theme.background);
+            if age == 0 {
+                style = style.bold();
+            }
+            buf.set_string(col, y, &symbol, style);
             used.extend((col..col + len).map(|c| (c, y)));
             break;
         }

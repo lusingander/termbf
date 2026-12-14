@@ -6,6 +6,8 @@ Press `m` to cycle through the five views. Use `v` to switch cell values between
 
 Follow recent pointer moves, cell changes, loops, and input/output from top to bottom. The newest activity is nearest the tape.
 
+A short trail follows the pointer across the tape and fades along its path in Trace. The vertical guide brightens above the current cell. When space allows, arrows count consecutive moves in the visible history. For example, `←6` means six moves to the left.
+
 ![Recent pointer movement and cell changes in Trace view](https://raw.githubusercontent.com/lusingander/termbf/master/img/trace.png)
 
 ## Bits
