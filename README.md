@@ -39,7 +39,11 @@ Press `a` to toggle animations, or start with `--no-motion`. The trace and outpu
 
 To edit input before playback, press `i` or select Input with Tab and press `e`. Esc applies the text and returns to playback controls.
 
-The highlighted instruction is the first command before playback, the last executed command during playback, or the failing command on error. The tape shows decimal addresses and hexadecimal values. The detail row shows the current cell and the last operation.
+The highlighted instruction is the first command before playback, the last executed command during playback, or the failing command on error. The tape shows decimal addresses. Press `v` to cycle values through hexadecimal, decimal, and ASCII. ASCII shows a space as `SP` and nonprinting bytes as `.`. The detail row keeps the hexadecimal value and the last operation visible.
+
+Press `m` to switch between Trace and Bits. Each column in Bits shows the cell below it, with bit 7 at the top and bit 0 at the bottom. Short layouts pack two bits per row or show only the tape if fewer than four rows are available.
+
+Press `f` to toggle focus mode. Esc leaves focus mode without interrupting playback. Press `?` to pause and view keyboard shortcuts. Use Up and Down to scroll through help on small screens. Esc closes help and leaves playback paused.
 
 Use Page Up and Page Down to review output. End follows the latest output again. If the terminal shrinks below 24 columns or 8 rows, playback pauses. Enlarge it and press Space to resume.
 
