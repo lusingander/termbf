@@ -2,11 +2,15 @@
 
 Press `m` to cycle through the five views. Use `v` to switch cell values between hexadecimal, decimal, and ASCII; addresses are always decimal.
 
+When there is room below the tape, `Loop 13` means the innermost active loop is on its thirteenth pass. The count starts at one and follows you as you step backward.
+
 ## Trace
 
 Follow recent pointer moves, cell changes, loops, and input/output from top to bottom. The newest activity is nearest the tape.
 
 A short trail follows the pointer across the tape and fades along its path in Trace. The vertical guide brightens above the current cell. When space allows, arrows count consecutive moves in the visible history. For example, `←6` means six moves to the left.
+
+When `]` jumps back, a violet wave spreads from the pointer. Faint violet shading shows the previous pass wherever its steps are still in history. The dots show the actual path, so you can see where the pointer takes a different route on the next pass. The shading fades when the loop ends.
 
 ![Recent pointer movement and cell changes in Trace view](https://raw.githubusercontent.com/lusingander/termbf/master/img/trace.png)
 
