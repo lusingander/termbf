@@ -192,6 +192,50 @@ fn first_output_disappears_and_returns_once_on_replay() {
 }
 
 #[test]
+fn bundled_demo_matches_the_recording_at_loop_and_output_boundaries() {
+    let empty = Program::parse(String::new()).unwrap();
+    let mut app = App::new(Interpreter::new(empty, b"", 8, false).unwrap(), false);
+    app.startup = Some(0);
+    press(&mut app, KeyCode::Char('1'));
+    let exit = [0, 0x1e, 0x2d, 0x3c, 0x5a, 0x69, 0x78, 0];
+    let first = [0, 0x1e, 0x2d, 0x3c, 0x5a, 0x69, 0x74, 0];
+    let word = [0, 0x1e, 0x2d, 0x3c, 0x5a, 0x66, 0x6d, 0];
+    for (steps, line, col, ptr, memory, bytes) in [
+        (575, 2, 4, 1, [3, 0x1a, 0x24, 0x30, 0x48, 0x54, 0x60, 0], 0),
+        (579, 2, 8, 2, [3, 0x1a, 0x27, 0x30, 0x48, 0x54, 0x60, 0], 0),
+        (616, 2, 45, 0, [2, 0x1a, 0x27, 0x34, 0x4e, 0x5b, 0x68, 0], 0),
+        (704, 2, 45, 0, exit, 0),
+        (714, 4, 10, 6, first, 0),
+        (715, 4, 11, 6, first, 1),
+        (741, 4, 37, 5, word, 6),
+        (742, 4, 38, 4, word, 6),
+        (
+            959,
+            7,
+            82,
+            6,
+            [0, 0x20, 0x2a, 0x42, 0x54, 0x65, 0x72, 0],
+            38,
+        ),
+    ] {
+        for _ in app.interpreter.total_step_count()..steps {
+            press(&mut app, KeyCode::Right);
+        }
+        let vm = &app.interpreter;
+        let last = app.recent().next().unwrap();
+        let pos = vm.program().instructions[last.pc_before].position;
+        assert_eq!((pos.line + 1, pos.column + 1), (line, col), "step {steps}");
+        assert_eq!(vm.current_ptr(), ptr, "step {steps}");
+        assert_eq!(vm.memory(), memory, "step {steps}");
+        assert_eq!(
+            vm.output(),
+            &b"termbf - Terminal Brainf*ck visualizer"[..bytes]
+        );
+    }
+    assert_eq!(app.state, State::Done);
+}
+
+#[test]
 fn sample_displays_current_address_and_output_byte_count() {
     let program = Program::parse(std::fs::read_to_string("bf/termbf.bf").unwrap()).unwrap();
     let vm = Interpreter::new(program, b"", DEFAULT_CELLS, false).unwrap();
