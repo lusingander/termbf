@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use super::*;
-use crate::app::editor::{Editor, Target};
+use crate::app::editor::{Editor, Target, display};
 
 #[derive(Default)]
 struct Brackets {
@@ -48,14 +48,6 @@ impl Brackets {
     }
 }
 
-fn display(glyph: &str) -> &str {
-    match glyph {
-        "\t" => "→",
-        _ if glyph.chars().any(char::is_control) => "�",
-        _ => glyph,
-    }
-}
-
 pub(super) fn render(f: &mut Frame, app: &App, draft: &Editor) {
     let area = f.area();
     let row = |y| Rect::new(0, y, area.width, 1);
@@ -71,7 +63,14 @@ pub(super) fn render(f: &mut Frame, app: &App, draft: &Editor) {
     } else {
         String::new()
     };
-    band(f, row(0), &format!("{title}   draft"), &location);
+    let mut heading = format!("{title}   draft");
+    if source
+        && heading.width() + app.filename.width() + location.width() + 6 <= usize::from(area.width)
+    {
+        heading.push_str("   ");
+        heading.push_str(&app.filename);
+    }
+    band(f, row(0), &heading, &location);
 
     let divider = area.height - (area.height / 3).clamp(3, 8);
     let height = usize::from(divider - 1);
@@ -103,8 +102,9 @@ pub(super) fn render(f: &mut Frame, app: &App, draft: &Editor) {
         };
         for (byte, glyph) in body.grapheme_indices(true) {
             let glyph = display(glyph);
+            let left = x;
             x += glyph.width();
-            if x <= scroll {
+            if left < scroll {
                 skipped = x;
                 continue;
             }

@@ -38,6 +38,14 @@ pub struct Editor {
     preferred_column: Option<usize>,
 }
 
+pub(crate) fn display(glyph: &str) -> &str {
+    match glyph {
+        "\t" => "→",
+        _ if glyph.chars().any(char::is_control) || glyph.width() == 0 => "�",
+        _ => glyph,
+    }
+}
+
 impl Editor {
     pub fn new(target: Target, text: String) -> Self {
         Self {
@@ -100,9 +108,12 @@ impl Editor {
 
     fn vertical(&mut self, up: bool) -> usize {
         let line = self.line(self.cursor());
-        let col = *self
-            .preferred_column
-            .get_or_insert_with(|| self.text[line.start..self.selection.head].width());
+        let col = *self.preferred_column.get_or_insert_with(|| {
+            self.text[line.start..self.selection.head]
+                .graphemes(true)
+                .map(|g| display(g).width())
+                .sum()
+        });
         let next = if up && line.start > 0 {
             self.line(line.start - 1)
         } else if !up && line.end < self.text.len() {
@@ -112,7 +123,7 @@ impl Editor {
         };
         let mut width = 0;
         for (offset, glyph) in self.text[next.clone()].grapheme_indices(true) {
-            width += glyph.width();
+            width += display(glyph).width();
             if width > col {
                 return next.start + offset;
             }
