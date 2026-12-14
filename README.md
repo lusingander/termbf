@@ -37,8 +37,6 @@ Press Space to play, pause, or replay a finished program. Right and Left pause p
 
 Press `a` to toggle animations, or start with `--no-motion`. The trace and output remain visible with animations off. Reset preserves this setting.
 
-To edit input before playback, press `i` or select Input with Tab and press `e`. Esc applies the text and returns to playback controls.
-
 The highlighted instruction is the first command before playback, the last executed command during playback, or the failing command on error. The tape shows decimal addresses. Press `v` to cycle values through hexadecimal, decimal, and ASCII. ASCII shows a space as `SP` and nonprinting bytes as `.`. The detail row keeps the hexadecimal value and the last operation visible.
 
 Press `m` to cycle through five memory views without interrupting playback.
@@ -56,6 +54,17 @@ Heatmap shows the address range and cells per bin. For example, `46-47 cells/bin
 Press `f` to toggle focus mode. Esc leaves focus mode without interrupting playback. Press `?` to pause and view keyboard shortcuts. Use Up and Down to scroll through help on small screens. Esc closes help and leaves playback paused.
 
 Use Page Up and Page Down to review output. End follows the latest output again. If the terminal shrinks below 24 columns or 8 rows, playback pauses. Enlarge it and press Space to resume.
+
+## Editing
+
+Press `e` to edit the source or `i` to edit the full input, including bytes already read. Playback pauses. The tape and output below the draft belong to the previous run. Playback shortcuts such as Space, `r`, and `q` insert text while editing.
+
+- Use arrows, Home, and End to move. Hold Shift to select or press Ctrl+A to select all. Enter inserts a newline.
+- Ctrl+C, Ctrl+X, and Ctrl+V copy, cut, and paste within termbf. Use your terminal's paste command for external text. Bracketed paste inserts multiple lines as one edit and normalizes line endings to LF.
+- Ctrl+Z undoes an edit and Ctrl+Y redoes it. Place the cursor on a bracket to highlight its partner. Red marks unmatched brackets.
+- Press Esc, then `a` to apply, `d` to discard, or `c` to continue editing. Ctrl+Enter applies directly on terminals that distinguish it from Enter. Unchanged drafts close immediately.
+
+Applying a change restarts the program from the beginning and clears output and step history. **Changes stay in memory and are lost on exit.** Discarding a draft preserves the stopped run. If parsing fails, the cursor moves to the error and the previous run stays intact. Opening an invalid source file in an interactive terminal starts the editor. Discarding that initial draft quits.
 
 ## Brainf\*ck interpreter specification
 
