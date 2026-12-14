@@ -26,8 +26,8 @@ pub(super) fn source_text(app: &App, area: Rect) -> Text<'_> {
     let top = line
         .saturating_sub(height / 2)
         .min(count.saturating_sub(height));
-    let digits = count.to_string().len().max(2);
-    let width = usize::from(area.width).saturating_sub(digits + 2);
+    let digits = count.to_string().len();
+    let width = usize::from(area.width).saturating_sub(digits + 3);
     let focus = active.map(|pos| pos.bytes().start);
     let jump = last
         .filter(|e| matches!(e.change, Change::Branch { taken: true, .. }))
@@ -67,12 +67,8 @@ pub(super) fn source_text(app: &App, area: Rect) -> Text<'_> {
         .map(|(i, (start, text))| {
             let current = active.is_some() && i == line;
             let mark = if current { '›' } else { ' ' };
-            let color = if current {
-                Color::Yellow
-            } else {
-                Color::DarkGray
-            };
-            let mut spans = vec![Span::styled(format!("{mark}{:>digits$} ", i + 1), color)];
+            let color = if current { Color::Yellow } else { super::MUTED };
+            let mut spans = vec![Span::styled(format!("{mark}{:>digits$}  ", i + 1), color)];
             if width < 3 {
                 return Line::from(spans);
             }

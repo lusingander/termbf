@@ -82,8 +82,8 @@ pub(super) fn render(f: &mut Frame, app: &App, draft: &Editor) {
     let top = line
         .saturating_sub(height / 2)
         .min(count.saturating_sub(height));
-    let gutter = count.to_string().len().max(2);
-    let width = area.width as usize - gutter - 2;
+    let gutter = count.to_string().len();
+    let width = area.width as usize - gutter - 3;
     let scroll = (col + 2).saturating_sub(width);
     let brackets = source.then(|| Brackets::scan(text, cursor));
     let selection = draft.selected();
@@ -95,7 +95,7 @@ pub(super) fn render(f: &mut Frame, app: &App, draft: &Editor) {
             continue;
         }
         let y = (1 + i - top) as u16;
-        let label = format!(" {:>gutter$} ", i + 1);
+        let label = format!(" {:>gutter$}  ", i + 1);
         let mut spans = vec![Span::styled(label, if i == line { MINT } else { MUTED })];
         let mut x = 0;
         let mut skipped = 0;
@@ -128,7 +128,7 @@ pub(super) fn render(f: &mut Frame, app: &App, draft: &Editor) {
             spans.push(Span::raw(" ").on_blue());
         }
         if i == line && !draft.confirm && app.dialog.is_none() {
-            f.set_cursor_position(((gutter + 2 + col - skipped) as u16, y));
+            f.set_cursor_position(((gutter + 3 + col - skipped) as u16, y));
         }
         f.render_widget(Line::from(spans), row(y));
     }
