@@ -127,7 +127,7 @@ impl App {
     }
 
     pub fn recent(&self) -> impl Iterator<Item = &StepEvent> {
-        self.history.recent().rev()
+        self.history.recent()
     }
 
     pub fn start<B: Backend<Error = io::Error>>(

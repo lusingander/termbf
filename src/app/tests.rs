@@ -204,7 +204,7 @@ fn history_stops_at_the_boundary_and_only_replays_removed_steps() {
     assert_eq!(app.history.recent().count(), 2);
     for event in [write, output] {
         app.advance(State::Paused);
-        assert_eq!(app.history.recent().next_back(), Some(&event));
+        assert_eq!(app.history.recent().next(), Some(&event));
     }
     assert_eq!(app.history.recent().count(), 4);
     assert_eq!(app.interpreter.output(), &[3]);
@@ -286,7 +286,7 @@ fn first_output_disappears_and_returns_once_on_replay() {
     assert!(!app.motion.active());
     assert_eq!(screen(&app, 80, 24), before);
     press(&mut app, KeyCode::Right);
-    assert_eq!(app.history.recent().next_back(), Some(&event));
+    assert_eq!(app.history.recent().next(), Some(&event));
     assert_eq!(app.interpreter.output(), b"t");
 }
 

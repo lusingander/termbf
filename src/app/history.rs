@@ -10,7 +10,6 @@ pub(super) struct History {
     undo_limit: usize,
     // Keep recent events even when no more steps can be undone.
     undoable: usize,
-    generation: u64,
 }
 
 impl Default for History {
@@ -25,7 +24,6 @@ impl History {
             events: VecDeque::with_capacity(undo_limit + RECENT_LIMIT),
             undo_limit,
             undoable: 0,
-            generation: 0,
         }
     }
 
@@ -42,14 +40,13 @@ impl History {
         self.events.pop_back()
     }
 
-    pub(super) fn recent(&self) -> impl DoubleEndedIterator<Item = &StepEvent> {
-        self.events.iter().rev().take(RECENT_LIMIT).rev()
+    pub(super) fn recent(&self) -> impl Iterator<Item = &StepEvent> {
+        self.events.iter().rev().take(RECENT_LIMIT)
     }
 
     pub(super) fn reset(&mut self) {
         self.events.clear();
         self.undoable = 0;
-        self.generation = self.generation.wrapping_add(1);
     }
 }
 
@@ -75,16 +72,15 @@ mod tests {
             history
                 .recent()
                 .map(|event| event.pc_before)
-                .eq(3..RECENT_LIMIT + 3)
+                .eq((3..RECENT_LIMIT + 3).rev())
         );
 
         let event = vm.step().unwrap().unwrap();
         history.record(event);
-        assert_eq!(history.recent().next_back(), Some(&event));
+        assert_eq!(history.recent().next(), Some(&event));
         assert_eq!(history.pop_undo(), Some(event));
         assert_eq!(history.pop_undo(), None);
         history.reset();
-        assert_eq!(history.generation, 1);
         assert_eq!(history.recent().next(), None);
         assert_eq!(history.pop_undo(), None);
     }
