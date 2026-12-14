@@ -55,6 +55,14 @@ impl ValueFormat {
         }
     }
 
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Hex => "HEX",
+            Self::Decimal => "DEC",
+            Self::Ascii => "ASCII",
+        }
+    }
+
     fn label(self, value: u8) -> String {
         match self {
             Self::Hex => format!("{value:02X}"),
@@ -146,14 +154,14 @@ impl Memory<'_> {
                 continue;
             }
             let address_style = if active {
-                style
+                style.not_bold()
             } else {
-                style.fg(Color::DarkGray)
+                style.fg(Color::Rgb(127, 149, 171))
             };
             let value_style = if !active && value == 0 {
-                address_style
-            } else {
                 style
+            } else {
+                style.bold()
             };
             buf.set_string(center - addr.len() as u16 / 2, y, addr, address_style);
             let label = self.format.label(value);

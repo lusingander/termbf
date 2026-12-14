@@ -210,12 +210,15 @@ fn render_content(f: &mut Frame, app: &App) {
         ""
     };
     let scroll = if app.output.following() { "" } else { " ↑" };
-    band(
-        f,
-        parts.output_title,
-        &format!("{marker}{label}{scroll}"),
-        &format!("{} B", vm.output().len()),
-    );
+    let title = format!("{marker}{label}{scroll}");
+    let mut count = format!("{} B", vm.output().len());
+    let format = app.value_format.name();
+    if parts.detail.is_empty()
+        && title.width() + format.len() + count.len() + 6 <= usize::from(area.width)
+    {
+        count = format!("{format}  {count}");
+    }
+    band(f, parts.output_title, &title, &count);
     let glyph = banner::render(f.buffer_mut(), parts.banner, vm.output());
     let mut tail = None;
     for (row, text) in parts
@@ -307,7 +310,11 @@ fn render_detail(f: &mut Frame, area: Rect, app: &App) {
     }
     let ptr = app.interpreter.current_ptr();
     let value = app.interpreter.memory()[ptr];
-    let detail = format!(" @{ptr:02}  0x{value:02X} · {value} · {}", ascii(value));
+    let detail = format!(
+        " {:5}  @{ptr:02}  0x{value:02X} · {value:3} · {}",
+        app.value_format.name(),
+        ascii(value)
+    );
     f.render_widget(Line::from(detail.clone()).fg(MUTED), area);
     if let Some(event) = app.recent().next() {
         let action = match event.change {

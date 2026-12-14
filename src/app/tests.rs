@@ -645,7 +645,7 @@ fn sample_trace_shows_the_staircase_loop_exit_and_output() {
                 + 1;
             let end = rows
                 .iter()
-                .position(|row| row.starts_with(&[' ', '@']))
+                .position(|row| row.starts_with(&[' ', 'H', 'E', 'X']))
                 .unwrap()
                 - if height >= 30 { 3 } else { 2 };
             let trace = &rows[start..end];
@@ -1059,7 +1059,7 @@ fn all_views_agree_at_step_579_across_terminal_sizes() {
         press(&mut app, KeyCode::Char('m'));
         let x = app.tape_window(width).center(2).unwrap();
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
-        for label in ["27", " 39", "'"] {
+        for (format, label) in [("HEX", "27"), ("DEC", " 39"), ("ASCII", "'")] {
             terminal.draw(|f| ui::render(f, &app)).unwrap();
             let buf = terminal.backend().buffer();
             let tape = (0..height)
@@ -1074,7 +1074,9 @@ fn all_views_agree_at_step_579_across_terminal_sizes() {
                 .map(|col| buf[(col, tape + 1)].symbol())
                 .collect();
             assert_eq!(actual, label);
-            assert!(screen(&app, width, height).contains("@02  0x27"));
+            let view = screen(&app, width, height);
+            assert!(view.contains(&format!("{format:5}  @02  0x27 ·  39 · '")));
+            assert!(screen(&app, 24, 8).contains(format));
             press(&mut app, KeyCode::Char('v'));
         }
         for (view, title) in [
