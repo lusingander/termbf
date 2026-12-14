@@ -37,4 +37,6 @@ Choose Open from the start menu, or pass a UTF-8 source file:
 termbf --source path/to/program.bf
 ```
 
-To try input, open the bundled `echo.bf` sample, press `i`, and type some text. Press Esc, then `a` to apply it, and Space to play.
+To try input, open the bundled `echo.bf` sample, press `i`, and type some text. Press Esc, then `a` to apply it, and Space to play. See [Editing & Files](editing.md) to change or save a program.
+
+Run `termbf --help` for command line help, or see [Reference](reference.md) for options and execution rules.
