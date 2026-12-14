@@ -64,6 +64,9 @@ pub(super) fn render(f: &mut Frame, app: &App, draft: &Editor) {
         String::new()
     };
     let mut heading = format!("{title}   draft");
+    if source && app.dirty() {
+        heading.push_str(" *");
+    }
     if source
         && heading.width() + app.document.name.width() + location.width() + 6
             <= usize::from(area.width)
@@ -124,7 +127,7 @@ pub(super) fn render(f: &mut Frame, app: &App, draft: &Editor) {
         if selection.contains(&(start + body.len())) {
             spans.push(Span::raw(" ").on_blue());
         }
-        if i == line && !draft.confirm {
+        if i == line && !draft.confirm && app.dialog.is_none() {
             f.set_cursor_position(((gutter + 2 + col - skipped) as u16, y));
         }
         f.render_widget(Line::from(spans), row(y));
@@ -149,6 +152,8 @@ pub(super) fn render(f: &mut Frame, app: &App, draft: &Editor) {
         }
     } else if let Some(error) = &draft.error {
         error
+    } else if source {
+        " Esc menu  ^Enter apply  ^S save  ^R reload  ^Z undo  ^Y redo"
     } else {
         " Esc menu  ^Enter apply  Shift+←→ select  ^C copy  ^V paste  ^Z undo  ^Y redo"
     };

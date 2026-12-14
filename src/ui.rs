@@ -2,6 +2,7 @@ mod banner;
 mod bars;
 mod bits;
 mod editor;
+mod files;
 mod glow;
 mod heatmap;
 pub(crate) mod help;
@@ -107,10 +108,17 @@ pub fn output_height(size: Size, app: &App) -> u16 {
 }
 
 pub fn render(f: &mut Frame, app: &App) {
+    render_content(f, app);
+    if !too_small(f.area().as_size()) {
+        files::render(f, app);
+    }
+}
+
+fn render_content(f: &mut Frame, app: &App) {
     let area = f.area();
     if too_small(area.as_size()) {
         f.render_widget(
-            Paragraph::new(if app.editor.is_some() {
+            Paragraph::new(if app.editor.is_some() || app.dialog.is_some() {
                 "resize to 24×8"
             } else {
                 "q quit  ·  need 24×8"
@@ -176,11 +184,16 @@ pub fn render(f: &mut Frame, app: &App) {
     } else {
         "OUTPUT"
     };
+    let marker = if parts.header.is_empty() && app.dirty() {
+        "* "
+    } else {
+        ""
+    };
     let scroll = if app.output.following() { "" } else { " ↑" };
     band(
         f,
         parts.output_title,
-        &format!("{label}{scroll}"),
+        &format!("{marker}{label}{scroll}"),
         &format!("{} B", vm.output().len()),
     );
     let glyph = banner::render(f.buffer_mut(), parts.banner, vm.output());
@@ -247,9 +260,13 @@ fn status(state: State) -> &'static str {
 fn render_header(f: &mut Frame, area: Rect, app: &App) {
     if let State::Error(error) = app.state {
         f.render_widget(
-            Line::from(format!(" ERROR {error}   {}/s", app.speed.rate()))
-                .red()
-                .bold(),
+            Line::from(format!(
+                "{} ERROR {error}   {}/s",
+                if app.dirty() { "*" } else { "" },
+                app.speed.rate()
+            ))
+            .red()
+            .bold(),
             area,
         );
         return;
@@ -265,6 +282,11 @@ fn render_header(f: &mut Frame, area: Rect, app: &App) {
         format!("{status}   {steps} steps   {speed}/s ")
     } else {
         format!("{status} {steps} {speed}/s ")
+    };
+    let right = if app.dirty() {
+        format!("* {right}")
+    } else {
+        right
     };
     let left = area.width.saturating_sub(right.width() as u16);
     f.render_widget(

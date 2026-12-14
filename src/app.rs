@@ -1,4 +1,5 @@
 pub(crate) mod editor;
+pub(crate) mod files;
 mod history;
 mod motion;
 
@@ -9,6 +10,7 @@ use std::{
 
 use crate::program::Program;
 use editor::{Editor, Target};
+use files::{Action, Dialog};
 use history::History;
 pub(crate) use history::RECENT_LIMIT;
 use laurier::{key_code, key_code_char};
@@ -77,6 +79,8 @@ pub struct App {
     pub editor: Option<Editor>,
     clipboard: String,
     pub document: Document,
+    pub dialog: Option<Dialog>,
+    pub message: Option<String>,
     pub reads_input: bool,
     pub interpreter: Interpreter,
     pub output: ui::OutputView,
@@ -97,6 +101,8 @@ impl App {
             rewind_notice: None,
             editor: None,
             clipboard: String::new(),
+            dialog: None,
+            message: None,
             document: Document::detached("untitled", interpreter.program().source()),
             reads_input: interpreter.program().reads_input(),
             interpreter,
@@ -167,7 +173,13 @@ impl App {
                     true
                 }
                 Some(Event::Paste(text)) => {
-                    if let Some(editor) = &mut self.editor
+                    if let Some(Dialog::Path(_, path)) = &mut self.dialog {
+                        if !text.chars().any(char::is_control) {
+                            path.push_str(&text);
+                        }
+                        true
+                    } else if self.dialog.is_none()
+                        && let Some(editor) = &mut self.editor
                         && !editor.confirm
                     {
                         editor.insert(&text.replace("\r\n", "\n").replace('\r', "\n"));
@@ -261,28 +273,51 @@ impl App {
                     return;
                 }
                 Ok(program) => {
-                    self.reads_input = program.reads_input();
-                    self.interpreter.set_program(program);
+                    self.install_program(program);
                 }
             },
             Target::Input => {
                 self.interpreter.set_input(draft.text.as_bytes());
-                self.interpreter.reset();
+                self.reset();
             }
         }
         self.editor = None;
-        self.reset_views();
     }
 
     fn handle_key_event(&mut self, key: KeyEvent) {
-        if self.editor.is_some() {
-            if !ui::too_small(self.size) {
-                self.edit_key(key);
+        self.message = None;
+        if ui::too_small(self.size) {
+            if self.editor.is_none()
+                && self.dialog.is_none()
+                && matches!(key, key_code_char!('q') | key_code_char!('c', Ctrl))
+            {
+                self.request_quit();
             }
             return;
         }
-        if ui::too_small(self.size) {
-            self.quit = matches!(key, key_code_char!('q') | key_code_char!('c', Ctrl));
+        if self.dialog.is_some() {
+            if !key
+                .modifiers
+                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+            {
+                self.dialog_key(key.code);
+            }
+            return;
+        }
+        if self.help_scroll.is_none()
+            && self
+                .editor
+                .as_ref()
+                .is_none_or(|e| !e.confirm && e.target == Target::Source)
+        {
+            match key {
+                key_code_char!('s', Ctrl) => return self.save(Action::Save),
+                key_code_char!('r', Ctrl) => return self.request_reload(),
+                _ => {}
+            }
+        }
+        if self.editor.is_some() {
+            self.edit_key(key);
             return;
         }
 
@@ -293,7 +328,7 @@ impl App {
                 key_code!(KeyCode::Up) => Some(offset.min(last).saturating_sub(1)),
                 key_code!(KeyCode::Down) => Some((offset + 1).min(last)),
                 key_code_char!('c', Ctrl) => {
-                    self.quit = true;
+                    self.request_quit();
                     None
                 }
                 _ => Some(offset),
@@ -303,7 +338,7 @@ impl App {
         self.rewind_notice = None;
         self.motion.interrupt();
         match key {
-            key_code_char!('q') | key_code_char!('c', Ctrl) => self.quit = true,
+            key_code_char!('q') | key_code_char!('c', Ctrl) => self.request_quit(),
             key_code!(KeyCode::Esc) if self.focus => self.focus = false,
             key_code!(KeyCode::Esc) => self.pause(),
             key_code_char!('?') => {

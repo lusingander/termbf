@@ -2,7 +2,7 @@ use ratatui::{Frame, layout::Rect, style::Stylize, text::Line};
 
 use super::{App, MINT, MUTED, PANEL, State, View, glow};
 
-fn shortcuts(app: &App) -> [(&'static str, &'static str); 15] {
+fn shortcuts(app: &App) -> [(&'static str, &'static str); 17] {
     let play = match app.state {
         State::Done if app.interpreter.total_step_count() == 0 => "Empty program",
         State::Done => "Replay",
@@ -44,6 +44,8 @@ fn shortcuts(app: &App) -> [(&'static str, &'static str); 15] {
         ("End", "Follow output"),
         ("e", "Edit source"),
         ("i", "Edit input"),
+        ("Ctrl+S", "Save source"),
+        ("Ctrl+R", "Reload file"),
         ("Esc", if app.focus { "Exit focus" } else { "Pause" }),
         ("?", "Show help"),
         ("q / ^C", "Quit"),
