@@ -411,18 +411,58 @@ fn hints(app: &App, output: Rect) -> Line<'static> {
     if let Some(reason) = app.rewind_notice {
         return Line::from(format!(" {reason}")).bg(PANEL).fg(MINT);
     }
-    let mut hints = match app.state {
-        State::Running => vec![("Space", "Pause"), ("←→", "Step")],
-        State::Ready | State::Paused => vec![("Space", "Play"), ("←→", "Step")],
-        State::Done if app.interpreter.total_step_count() > 0 => {
-            vec![("Space", "Replay"), ("←", "Back")]
+    let width = output.width;
+    let mut actions = Vec::new();
+    if !app.output.following() {
+        actions.push(("End", "Tail"));
+    }
+    let has_steps = app.interpreter.total_step_count() > 0;
+    match app.state {
+        State::Running => actions.push(("Space", "Pause")),
+        State::Ready | State::Paused => actions.push(("Space", "Play")),
+        State::Done if has_steps => actions.push(("Space", "Replay")),
+        State::Error(_) => actions.push(("r", "Reset")),
+        State::Done => actions.push(("e", "Edit")),
+    }
+    let error = matches!(app.state, State::Error(_));
+    let can_step = !matches!(app.state, State::Done | State::Error(_));
+    if width >= 40 || error {
+        if has_steps || can_step {
+            actions.push(("←", "Back"));
         }
-        State::Error(_) if app.interpreter.total_step_count() > 0 => vec![("←", "Back")],
-        State::Done | State::Error(_) => vec![],
-    };
-    hints.extend([
-        ("↑↓", "Speed"),
-        ("r", "Reset"),
+        if can_step {
+            actions.push(("→", "Step"));
+        }
+    }
+    if width < 60 {
+        let help = if error && width < 30 { "" } else { "Help" };
+        let tail = [("?", help), ("q", "")];
+        if !app.output.following() {
+            if error && width < 30 {
+                return keys::bar(width, &[("End", "Tail"), ("r", "Reset")], &[]);
+            }
+            return keys::bar(width, &actions, &tail);
+        }
+        actions.extend(tail);
+        return keys::bar(width, &[], &actions);
+    }
+
+    actions.push(("↑↓", "Speed"));
+    if width >= 80 && !error {
+        actions.push(("r", "Reset"));
+    }
+    actions.push(("m", "View"));
+    if width < 100 {
+        if width >= 80 {
+            actions.push(("f", "Focus"));
+        }
+        return keys::bar(width, &actions, &[("?", "Help")]);
+    }
+    if app.state != State::Done || has_steps {
+        actions.push(("e", "Edit"));
+    }
+    actions.extend([
+        ("i", "Input"),
         (
             "a",
             if app.motion.enabled() {
@@ -431,20 +471,13 @@ fn hints(app: &App, output: Rect) -> Line<'static> {
                 "FX:off"
             },
         ),
-        ("e", "Source"),
-        ("i", "Input"),
-        ("m", "View"),
-        ("v", "Value"),
         ("f", "Focus"),
+        ("v", "Value"),
     ]);
-    if !app.output.following() {
-        hints.insert(0, ("End", "Tail"));
-    }
     if app.output.can_scroll(output.height) {
-        hints.push(("PgUp/Dn", "Scroll"));
+        actions.push(("PgUp/Dn", "Scroll"));
     }
-    let quit = if output.width < 32 { "" } else { "Quit" };
-    keys::bar(output.width, &hints, &[("?", "Help"), ("q", quit)])
+    keys::bar(width, &actions, &[("?", "Help"), ("q", "Quit")])
 }
 
 #[cfg(test)]

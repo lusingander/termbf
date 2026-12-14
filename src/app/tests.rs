@@ -28,6 +28,59 @@ fn press(app: &mut App, key: KeyCode) {
     app.handle_key_event(KeyEvent::from(key));
 }
 
+fn footer(app: &App, width: u16, height: u16) -> String {
+    screen(app, width, height)
+        .chars()
+        .skip(usize::from(height - 1) * usize::from(width))
+        .collect()
+}
+
+#[test]
+fn playback_shortcuts_follow_width_and_state() {
+    let mut app = test_app("+");
+    for (w, h, expected) in [
+        (24, 8, "Space Play ? Help q"),
+        (40, 10, "Space Play ← Back → Step ? Help q"),
+        (60, 18, "Space Play ← Back → Step ↑↓ Speed m View ? Help"),
+        (
+            80,
+            24,
+            "Space Play ← Back → Step ↑↓ Speed r Reset m View f Focus ? Help",
+        ),
+        (
+            100,
+            24,
+            "Space Play ← Back → Step ↑↓ Speed r Reset m View e Edit i Input a FX:on ? Help q Quit",
+        ),
+        (
+            120,
+            40,
+            "Space Play ← Back → Step ↑↓ Speed r Reset m View e Edit i Input a FX:on f Focus v Value ? Help q Quit",
+        ),
+    ] {
+        assert_eq!(
+            footer(&app, w, h)
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" "),
+            expected
+        );
+    }
+    press(&mut app, KeyCode::Char(' '));
+    assert!(footer(&app, 24, 8).contains("Space Pause"));
+    press(&mut app, KeyCode::Right);
+    assert!(footer(&app, 24, 8).contains("Space Replay"));
+    let mut app = test_app(&".".repeat(20));
+    app.resize(Size::new(24, 8));
+    for _ in 0..20 {
+        press(&mut app, KeyCode::Right);
+    }
+    press(&mut app, KeyCode::PageUp);
+    assert!(footer(&app, 24, 8).contains("End Tail"));
+    press(&mut app, KeyCode::End);
+    assert!(footer(&app, 24, 8).contains("Space Replay"));
+}
+
 #[test]
 fn right_pauses_and_steps_once_then_space_replays_from_done() {
     let mut app = test_app("+.");
