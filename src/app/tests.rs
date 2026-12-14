@@ -84,23 +84,18 @@ fn footer(app: &App, width: u16, height: u16) -> String {
 fn playback_shortcuts_follow_width_and_state() {
     let mut app = test_app("+");
     for (w, h, expected) in [
-        (24, 8, "Space Play ? Help q"),
-        (40, 10, "Space Play h Back l Step ? Help q"),
-        (60, 18, "Space Play h Back l Step jk Speed m View ? Help"),
+        (24, 8, "Space Play ? Help"),
+        (40, 10, "Space Play l Step q Quit ? Help"),
+        (60, 18, "Space Play l Step j/k Speed m View q Quit ? Help"),
         (
             80,
             24,
-            "Space Play h Back l Step jk Speed r Reset m View f Focus ? Help",
+            "Space Play l Step j/k Speed m View e Edit f Focus q Quit ? Help",
         ),
         (
             100,
             24,
-            "Space Play h Back l Step jk Speed r Reset m View e Edit i Input f Focus ? Help q Quit",
-        ),
-        (
-            120,
-            40,
-            "Space Play h Back l Step jk Speed r Reset m View e Edit i Input f Focus v Value ? Help q Quit",
+            "Space Play l Step j/k Speed m View e Edit i Input f Focus v Value q Quit ? Help",
         ),
     ] {
         assert_eq!(
@@ -413,7 +408,8 @@ fn compact_errors_keep_the_position_cause_and_recovery_keys() {
         assert_eq!(header(&app, 24).trim(), expected);
         let keys = footer(&app, 24, 8);
         assert!(keys.contains("r Reset"));
-        assert_eq!(keys.contains("h Back"), source == "+>");
+        assert!(keys.ends_with("  ? Help "));
+        assert_eq!(footer(&app, 40, 8).contains("h Back"), source == "+>");
         assert!(!keys.contains("Space"));
         press(&mut app, KeyCode::Char('r'));
         assert!(header(&app, 24).contains("READY"));
@@ -1489,4 +1485,32 @@ fn hjkl_follow_the_active_screen() {
     press(&mut app, Char('k'));
     assert_eq!(app.help_scroll, Some(0));
     assert_eq!(app.speed.rate(), 16);
+}
+
+#[test]
+fn playback_help_stays_right_aligned_across_states_and_widths() {
+    let mut app = test_app("++");
+    for (key, quit_width) in [
+        (None, 28),
+        (Some(' '), 29),
+        (Some('l'), 30),
+        (Some('l'), 30),
+    ] {
+        if let Some(ch) = key {
+            press(&mut app, KeyCode::Char(ch));
+        }
+        for width in 24..=120 {
+            let row = footer(&app, width, 8);
+            assert!(row.ends_with("  ? Help "), "{width}: {row}");
+            assert_eq!(row.contains("q Quit"), width >= quit_width);
+        }
+        if app.state == State::Paused {
+            let row = footer(&app, 84, 8);
+            assert!(row.contains("Space Resume  h Back  l Step"));
+            assert!(row.contains("f Focus"));
+            assert!(!row.contains("e Edit"));
+        }
+    }
+    press(&mut app, KeyCode::Char('?'));
+    assert!(screen(&app, 40, 24).contains("r/Enter"));
 }

@@ -6,8 +6,41 @@ pub(super) fn key(text: impl Into<std::borrow::Cow<'static, str>>) -> Span<'stat
     Span::raw(text).fg(glow::GOLD).bold()
 }
 
+type RankedHint = (&'static str, &'static str, u8);
+
+// Reserve Help first. Drop the lowest priority action, last one first on ties.
+pub(super) fn playback_bar(width: u16, mut actions: Vec<RankedHint>) -> Line<'static> {
+    let room = usize::from(width.saturating_sub(2));
+    let help = ("?", "Help");
+    let help_width = help.0.width() + 1 + help.1.width();
+    // Each left-hand action includes one label space and two trailing spaces.
+    let action_width = |(name, label, _): &RankedHint| name.width() + label.width() + 3;
+    let mut used = actions.iter().map(action_width).sum::<usize>();
+    while used + help_width > room && !actions.is_empty() {
+        let index = actions
+            .iter()
+            .enumerate()
+            .max_by_key(|(_, hint)| hint.2)
+            .unwrap()
+            .0;
+        used -= action_width(&actions.remove(index));
+    }
+    let mut line = Line::from(" ").bg(PANEL);
+    for (name, label, _) in actions {
+        line.push_span(key(name));
+        line.push_span(" ");
+        line.push_span(label.fg(MUTED));
+        line.push_span("  ");
+    }
+    line.push_span(" ".repeat(room.saturating_sub(used + help_width)));
+    line.push_span(key(help.0));
+    line.push_span(" ");
+    line.push_span(help.1.fg(MUTED));
+    line
+}
+
 // Try the full labels, then compact ones, before dropping optional actions.
-// The last group (e.g. Help and Quit) always gets room first.
+// The last group (e.g. Esc Close) always gets room first.
 pub(super) fn bar(width: u16, actions: &[Hint], tail: &[Hint]) -> Line<'static> {
     let room = usize::from(width.saturating_sub(2));
     let description = |label: &str| usize::from(!label.is_empty()) + label.width();
@@ -54,6 +87,19 @@ pub(super) fn bar(width: u16, actions: &[Hint], tail: &[Hint]) -> Line<'static> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn playback_preserves_keys_and_mutes_only_the_descriptions() {
+        let line = playback_bar(24, vec![("Space", "Play", 0), ("q", "Quit", 0)]);
+        assert_eq!(line.to_string(), " Space Play      ? Help");
+        for span in line.spans {
+            match span.content.as_ref() {
+                "Space" | "?" => assert_eq!(span.style.fg, Some(glow::GOLD)),
+                "Play" | "Help" => assert_eq!(span.style.fg, Some(MUTED)),
+                _ => assert!(span.content.trim().is_empty()),
+            }
+        }
+    }
 
     #[test]
     fn fit_whole_actions_by_terminal_columns() {

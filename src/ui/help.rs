@@ -4,13 +4,22 @@ use unicode_width::UnicodeWidthStr;
 
 use super::{App, MINT, PANEL, State, View, keys};
 
-fn shortcuts(app: &App) -> [(&'static str, &'static str); 16] {
-    let play = match app.state {
+pub(super) fn playback_label(app: &App) -> &'static str {
+    match app.state {
+        State::Ready => "Play",
+        State::Running => "Pause",
+        State::Paused => "Resume",
         State::Done if app.interpreter.total_step_count() == 0 => "Empty program",
         State::Done => "Replay",
         State::Error(_) => "Unavailable",
-        State::Paused => "Resume",
-        _ => "Play",
+    }
+}
+
+fn shortcuts(app: &App) -> [keys::Hint; 16] {
+    let reset = if matches!(app.state, State::Done | State::Error(_)) {
+        "r/Enter"
+    } else {
+        "r"
     };
     let view = match app.view.next() {
         View::Trace => "Show trace",
@@ -20,10 +29,10 @@ fn shortcuts(app: &App) -> [(&'static str, &'static str); 16] {
         View::Tape => "Show tape",
     };
     [
-        ("Space", play),
+        ("Space", playback_label(app)),
         ("h / l", "Back / step"),
         ("j / k", "Slower/faster"),
-        ("r", "Reset"),
+        (reset, "Reset"),
         ("m", view),
         ("v", "HEX DEC ASCII"),
         (

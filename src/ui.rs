@@ -380,61 +380,41 @@ fn hints(app: &App, output: Rect) -> Line<'static> {
     if let Some(reason) = app.rewind_notice {
         return Line::from(format!(" {reason}")).bg(PANEL).fg(MINT);
     }
-    let width = output.width;
+    // Keep display order independent of which hints survive on narrow screens.
     let mut actions = Vec::new();
     if !app.output.following() {
-        actions.push(("End", "Tail"));
+        actions.push(("End", "Tail", 0));
     }
     let has_steps = app.interpreter.total_step_count() > 0;
-    match app.state {
-        State::Running => actions.push(("Space", "Pause")),
-        State::Ready | State::Paused => actions.push(("Space", "Play")),
-        State::Done if has_steps => actions.push(("Space", "Replay")),
-        State::Error(_) => actions.push(("r", "Reset")),
-        State::Done => actions.push(("e", "Edit")),
-    }
+    let empty = app.state == State::Done && !has_steps;
     let error = matches!(app.state, State::Error(_));
-    let can_step = !matches!(app.state, State::Done | State::Error(_));
-    if width >= 40 || error {
-        if has_steps || can_step {
-            actions.push(("h", "Back"));
-        }
-        if can_step {
-            actions.push(("l", "Step"));
-        }
+    if error {
+        actions.push(("r", "Reset", 0));
+    } else if empty {
+        actions.push(("e", "Edit", 0));
+    } else {
+        actions.push(("Space", help::playback_label(app), 0));
     }
-    if width < 60 {
-        let help = if error && width < 30 { "" } else { "Help" };
-        let tail = [("?", help), ("q", "")];
-        if !app.output.following() {
-            if error && width < 30 {
-                return keys::bar(width, &[("End", "Tail"), ("r", "Reset")], &[]);
-            }
-            return keys::bar(width, &actions, &tail);
-        }
-        actions.extend(tail);
-        return keys::bar(width, &[], &actions);
+    if has_steps {
+        actions.push(("h", "Back", 1));
     }
-
-    actions.push(("jk", "Speed"));
-    if width >= 80 && !error {
-        actions.push(("r", "Reset"));
+    if !matches!(app.state, State::Done | State::Error(_)) {
+        actions.push(("l", "Step", 1));
     }
-    actions.push(("m", "View"));
-    if width < 100 {
-        if width >= 80 {
-            actions.push(("f", "Focus"));
-        }
-        return keys::bar(width, &actions, &[("?", "Help")]);
+    actions.push(("j/k", "Speed", 2));
+    if !error && has_steps {
+        actions.push(("r", "Reset", 3));
     }
-    if app.state != State::Done || has_steps {
-        actions.push(("e", "Edit"));
+    actions.push(("m", "View", 2));
+    if !empty {
+        actions.push(("e", "Edit", 4));
     }
-    actions.extend([("i", "Input"), ("f", "Focus"), ("v", "Value")]);
+    actions.extend([("i", "Input", 4), ("f", "Focus", 3), ("v", "Value", 5)]);
     if app.output.can_scroll(output.height) {
-        actions.push(("PgUp/Dn", "Scroll"));
+        actions.push(("PgUp/Dn", "Scroll", 5));
     }
-    keys::bar(width, &actions, &[("?", "Help"), ("q", "Quit")])
+    actions.push(("q", "Quit", 0));
+    keys::playback_bar(output.width, actions)
 }
 
 #[cfg(test)]
