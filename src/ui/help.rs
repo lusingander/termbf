@@ -10,9 +10,10 @@ fn shortcuts(app: &App) -> [(&'static str, &'static str); 15] {
         State::Paused => "Resume",
         _ => "Play",
     };
-    let view = match app.view {
-        View::Trace => "Show bits",
-        View::Bits => "Show trace",
+    let view = match app.view.next() {
+        View::Trace => "Show trace",
+        View::Bits => "Show bits",
+        View::Tape => "Show tape",
     };
     [
         ("Space", play),

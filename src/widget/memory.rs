@@ -76,21 +76,60 @@ pub struct Memory<'a> {
 
 impl Widget for Memory<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
+        self.render_row(area, buf, 0);
+    }
+}
+
+impl Memory<'_> {
+    // Keep the active row aligned with Trace even when the first or last row is partial.
+    pub fn render_neighbors(&self, buf: &mut Buffer, extra: Rect, current: &mut Rect) {
+        let cols = self.window.count;
+        let before = self.window.base.div_ceil(cols);
+        let after = (self.bytes.len() - self.window.base - cols).div_ceil(cols);
+        let rows = usize::from(extra.height / 2).min(before + after);
+        let above = (rows / 2).max(rows.saturating_sub(after)).min(before);
+        current.y = extra.bottom() - ((rows - above) * 2) as u16;
+        for i in 0..=rows {
+            if i == above {
+                continue;
+            }
+            let delta = i as isize - above as isize;
+            let y = if i < above {
+                current.y - ((above - i) * 2) as u16
+            } else {
+                current.bottom() + ((i - above - 1) * 2) as u16
+            };
+            self.render_row(
+                Rect::new(extra.x, y, extra.width, 2),
+                buf,
+                delta * cols as isize,
+            );
+        }
+    }
+
+    fn render_row(&self, area: Rect, buf: &mut Buffer, offset: isize) {
         if area.height < 2 || area.width < 2 || usize::from(area.width) != self.window.width {
             return;
         }
         let window = self.window;
         for i in 0..window.count {
-            let address = window.base + i;
-            let value = self.bytes[address];
-            let center = area.x + window.center(address).unwrap();
+            let column = window.base + i;
+            let Some(address) = column.checked_add_signed(offset) else {
+                continue;
+            };
+            let Some(&value) = self.bytes.get(address) else {
+                continue;
+            };
+            let center = area.x + window.center(column).unwrap();
             let left = area.x + (i * window.width / window.count) as u16;
             let right = area.x + ((i + 1) * window.width / window.count) as u16;
             let active = address == self.ptr;
             let style = if active {
                 Style::new().bg(Color::Yellow).fg(Color::Black).bold()
-            } else {
+            } else if offset == 0 {
                 Style::new().bg(Color::Rgb(21, 34, 46)).fg(Color::Gray)
+            } else {
+                Style::new().fg(Color::Gray)
             };
             let y = area.bottom() - 2;
             buf.set_style(Rect::new(left, y, right - left, 2), style);
@@ -177,6 +216,44 @@ mod tests {
             assert_eq!(buf[(x, 2)].bg, Color::Yellow);
             let addr: String = (x - 2..=x + 2).map(|x| buf[(x, 1)].symbol()).collect();
             assert_eq!(addr, "69999");
+        }
+    }
+
+    #[test]
+    fn tape_rows_keep_partial_edges_aligned_and_show_each_address_once() {
+        let bytes = (0..19).collect::<Vec<u8>>();
+        for base in [0, 5, 11] {
+            let ptr = base + 3;
+            let window = TapeWindow::follow(base, ptr, bytes.len(), 80);
+            let memory = Memory {
+                window,
+                bytes: &bytes,
+                ptr,
+                format: ValueFormat::Decimal,
+            };
+            let mut buf = Buffer::empty(Rect::new(0, 0, 80, 8));
+            let mut current = Rect::new(0, 6, 80, 2);
+            memory.render_neighbors(&mut buf, Rect::new(0, 0, 80, 6), &mut current);
+            memory.render(current, &mut buf);
+            assert_eq!(
+                buf[(window.center(ptr).unwrap(), current.y)].bg,
+                Color::Yellow
+            );
+            let mut seen = Vec::new();
+            for y in (0..8).step_by(2) {
+                for x in (5..80).step_by(10) {
+                    let addr: String = (x - 1..=x).map(|col| buf[(col, y)].symbol()).collect();
+                    if !addr.trim().is_empty() {
+                        let value: String = (x - 1..=x + 1)
+                            .map(|col| buf[(col, y + 1)].symbol())
+                            .collect();
+                        let addr = addr.parse::<u8>().unwrap();
+                        assert_eq!(value.trim().parse::<u8>().unwrap(), addr);
+                        seen.push(addr);
+                    }
+                }
+            }
+            assert_eq!(seen, bytes);
         }
     }
 }

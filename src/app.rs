@@ -55,6 +55,17 @@ pub enum EditState {
 pub enum View {
     Trace,
     Bits,
+    Tape,
+}
+
+impl View {
+    pub fn next(self) -> Self {
+        match self {
+            Self::Trace => Self::Bits,
+            Self::Bits => Self::Tape,
+            Self::Tape => Self::Trace,
+        }
+    }
 }
 
 pub struct App {
@@ -280,12 +291,7 @@ impl App {
                 }
             }
             key_code!(KeyCode::Right) => self.step_forward(),
-            key_code_char!('m') => {
-                self.view = match self.view {
-                    View::Trace => View::Bits,
-                    View::Bits => View::Trace,
-                };
-            }
+            key_code_char!('m') => self.view = self.view.next(),
             key_code_char!('v') => self.value_format = self.value_format.next(),
             key_code_char!('a') => self.motion.toggle(),
             key_code_char!('r') => self.reset_playback(),

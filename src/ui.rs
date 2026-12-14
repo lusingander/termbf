@@ -122,7 +122,7 @@ pub fn render(f: &mut Frame, app: &App) {
     if let Some(offset) = app.help_scroll {
         return help::render(f, app, offset);
     }
-    let parts = Layout::new(area.as_size(), app);
+    let mut parts = Layout::new(area.as_size(), app);
     if !parts.header.is_empty() {
         render_header(f, parts.header, app);
     }
@@ -138,6 +138,15 @@ pub fn render(f: &mut Frame, app: &App) {
         View::Trace => {
             band(f, parts.trace_title, "TRACE", "+ add  - sub  ↶ loop  . out");
             trace::render(f.buffer_mut(), parts.trace, memory.window, app);
+        }
+        View::Tape => {
+            band(
+                f,
+                parts.trace_title,
+                "TAPE",
+                &format!("{} cells per row", memory.window.count),
+            );
+            memory.render_neighbors(f.buffer_mut(), parts.trace, &mut parts.tape);
         }
         View::Bits => {
             band(f, parts.trace_title, "BITS", "MSB ↑  ↓ LSB");
