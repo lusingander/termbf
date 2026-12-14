@@ -115,11 +115,14 @@ pub fn render(f: &mut Frame, app: &App) {
     if !too_small(f.area().as_size()) {
         files::render(f, app);
     }
+    if app.monochrome {
+        monochrome(f.buffer_mut());
+    }
 }
 
 // Strip colors before the backend diffs the frame. Otherwise an empty SGR
 // color change under NO_COLOR also resets bold, underline and reverse video.
-pub fn monochrome(buf: &mut ratatui::buffer::Buffer) {
+fn monochrome(buf: &mut ratatui::buffer::Buffer) {
     for cell in &mut buf.content {
         // The active instruction and tape column use black ink even during pulses.
         if cell.fg == Color::Black || matches!(cell.bg, Color::Blue | Color::Red) {
@@ -459,14 +462,10 @@ mod tests {
         let program = Program::parse("++".into()).unwrap();
         let vm = crate::interpreter::Interpreter::new(program, b"", 1, false).unwrap();
         let mut app = App::new(vm, false);
+        app.monochrome = true;
         let draw = |app: &App| {
             let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
-            terminal
-                .draw(|f| {
-                    render(f, app);
-                    monochrome(f.buffer_mut());
-                })
-                .unwrap();
+            terminal.draw(|f| render(f, app)).unwrap();
             terminal.backend().buffer().clone()
         };
         let buf = draw(&app);

@@ -1401,3 +1401,19 @@ fn help_keeps_actions_aligned_when_scrolling_to_the_longest_key() {
         press(&mut app, KeyCode::Esc);
     }
 }
+
+#[test]
+fn monochrome_packed_bits_show_the_committed_value_during_flashes() {
+    let mut app = test_app("++++");
+    app.monochrome = true;
+    app.resize(Size::new(60, 18));
+    press(&mut app, KeyCode::Char('m'));
+    let x = app.tape_window(60).center(0).unwrap() as usize;
+    for expected in ['▄', '▀', '█', ' '] {
+        press(&mut app, KeyCode::Right);
+        let flash = screen(&app, 60, 18);
+        assert_eq!(flash.chars().nth(9 * 60 + x), Some(expected));
+        app.motion.elapse(Duration::from_secs(1));
+        assert_eq!(flash, screen(&app, 60, 18));
+    }
+}

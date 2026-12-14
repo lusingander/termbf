@@ -91,6 +91,7 @@ pub struct App {
     pub speed: Speed,
     pub value_format: ValueFormat,
     pub debug: bool,
+    pub monochrome: bool,
     size: Size,
     tape_base: usize,
     quit: bool,
@@ -118,6 +119,7 @@ impl App {
             help_scroll: None,
             value_format: ValueFormat::Hex,
             debug,
+            monochrome: false,
             tape_base: 0,
             size: Size::new(80, 24),
             quit: false,
@@ -140,14 +142,9 @@ impl App {
         {
             self.motion.transition(Scene::Intro);
         }
-        let monochrome = ratatui::crossterm::style::Colored::ansi_color_disabled_memoized();
+        self.monochrome = ratatui::crossterm::style::Colored::ansi_color_disabled_memoized();
         self.run(30, Instant::now, event::wait, |app| {
-            terminal.draw(|frame| {
-                ui::render(frame, app);
-                if monochrome {
-                    ui::monochrome(frame.buffer_mut());
-                }
-            })?;
+            terminal.draw(|frame| ui::render(frame, app))?;
             Ok(())
         })
     }

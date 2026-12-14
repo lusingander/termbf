@@ -25,12 +25,13 @@ pub(super) fn render(buf: &mut Buffer, area: Rect, window: TapeWindow, app: &App
                 *color = on;
             }
         }
-        // Use the newest write to this cell, including an input or EOF.
+        // Packed flashes need two colors to encode both halves of a block.
+        // Without color, keep the glyph for the committed pair of bits.
         for pulse in app
             .motion
             .iter()
             .rev()
-            .filter(|p| p.event.ptr_after == addr)
+            .filter(|p| !app.monochrome && p.event.ptr_after == addr)
         {
             let (Change::Write { before, after } | Change::Input { before, after, .. }) =
                 pulse.event.change
