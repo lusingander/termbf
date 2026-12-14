@@ -25,7 +25,18 @@ Space
 # Follow the loop exit and the first six output bytes at 16 instructions/s.
 Sleep 11s
 Type "k"
-# Finish at 48 instructions/s and hold the complete output.
-Sleep 6500ms
+# Finish at 48 instructions/s, then retrace the final . > -------- .
+Sleep 5400ms
+Left
+Sleep 450ms
+Left@180ms 8
+Left
+Sleep 400ms
+Left
+Sleep 450ms
+# Replay the last two letters slowly enough to see them form.
+Type "jj"
+Space
+Sleep 4s
 Hide
 Type "q"

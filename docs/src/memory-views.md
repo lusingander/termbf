@@ -4,11 +4,17 @@ Press `m` to cycle through the five views. Use `v` to switch cell values between
 
 When there is room below the tape, `Loop 13` means the innermost active loop is on its thirteenth pass. The count starts at one and follows you as you step backward.
 
+On `.`, the current cell flashes white and the byte travels along the output heading. The text updates immediately. On larger screens, the newest letter in the banner forms dot by dot and fades from gold to mint.
+
+Press `h` or Left to undo one instruction. The tape updates immediately. When there is room, a brief label such as `UNDO 27 → 26` shows the change in hexadecimal. Pointer moves and loop jumps retrace their paths, and a removed output byte travels back to its cell.
+
 ## Trace
 
 Follow recent pointer moves, cell changes, loops, and input/output from top to bottom. The newest activity is nearest the tape.
 
 A short trail follows the pointer across the tape and fades along its path in Trace. The vertical guide brightens above the current cell. When space allows, arrows count consecutive moves in the visible history. For example, `←6` means six moves to the left.
+
+As you step backward, a highlight moves down the restored path toward the tape. The dots show only the instructions that remain in history.
 
 When `]` jumps back, a violet wave spreads from the pointer. Faint violet shading shows the previous pass wherever its steps are still in history. The dots show the actual path, so you can see where the pointer takes a different route on the next pass. The shading fades when the loop ends.
 
