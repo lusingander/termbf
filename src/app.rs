@@ -21,6 +21,7 @@ use ratatui::{
 };
 
 use crate::{
+    document::Document,
     event::{self, Clock, Speed},
     interpreter::{Change, Interpreter, RuntimeError, StepEvent},
     ui,
@@ -75,7 +76,7 @@ pub struct App {
     pub rewind_notice: Option<&'static str>,
     pub editor: Option<Editor>,
     clipboard: String,
-    pub filename: String,
+    pub document: Document,
     pub reads_input: bool,
     pub interpreter: Interpreter,
     pub output: ui::OutputView,
@@ -96,7 +97,7 @@ impl App {
             rewind_notice: None,
             editor: None,
             clipboard: String::new(),
-            filename: String::new(),
+            document: Document::detached("untitled", interpreter.program().source()),
             reads_input: interpreter.program().reads_input(),
             interpreter,
             output: ui::OutputView::new(),

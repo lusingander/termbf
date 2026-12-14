@@ -391,7 +391,7 @@ fn compact_header_preserves_status_and_the_tape_follows_the_last_cell() {
     let program = Program::parse(">".repeat(255) + "+").unwrap();
     let vm = Interpreter::new(program, b"", 256, false).unwrap();
     let mut app = App::new(vm, false);
-    app.filename = "長い名前.bf".into();
+    app.document.name = "長い名前.bf".into();
     for _ in 0..256 {
         press(&mut app, KeyCode::Right);
     }
@@ -400,7 +400,10 @@ fn compact_header_preserves_status_and_the_tape_follows_the_last_cell() {
         let view = screen(&app, width, height);
         assert!(view.contains(" DONE   256 steps"));
         assert!(view.contains("@255  0x01"));
-        assert_eq!(view.replace(' ', "").contains(&app.filename), width >= 60);
+        assert_eq!(
+            view.replace(' ', "").contains(&app.document.name),
+            width >= 60
+        );
     }
 }
 

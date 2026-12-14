@@ -65,10 +65,11 @@ pub(super) fn render(f: &mut Frame, app: &App, draft: &Editor) {
     };
     let mut heading = format!("{title}   draft");
     if source
-        && heading.width() + app.filename.width() + location.width() + 6 <= usize::from(area.width)
+        && heading.width() + app.document.name.width() + location.width() + 6
+            <= usize::from(area.width)
     {
         heading.push_str("   ");
-        heading.push_str(&app.filename);
+        heading.push_str(&app.document.name);
     }
     band(f, row(0), &heading, &location);
 

@@ -284,8 +284,8 @@ fn render_header(f: &mut Frame, area: Rect, app: &App) {
             }
             return;
         }
-        let filename = if app.filename.width() + 13 <= usize::from(left) {
-            app.filename.as_str()
+        let filename = if app.document.name.width() + 13 <= usize::from(left) {
+            app.document.name.as_str()
         } else {
             ""
         };

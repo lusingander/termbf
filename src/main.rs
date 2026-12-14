@@ -1,14 +1,12 @@
 mod app;
+mod document;
 mod event;
 mod interpreter;
 mod program;
 mod ui;
 mod widget;
 
-use std::{
-    fs::File,
-    io::{IsTerminal, Read},
-};
+use std::{io::IsTerminal, path::PathBuf};
 
 use clap::Parser;
 use ratatui::crossterm::{
@@ -18,6 +16,7 @@ use ratatui::crossterm::{
 
 use crate::{
     app::{App, editor::Editor},
+    document::Document,
     interpreter::{DEFAULT_CELLS, Interpreter},
     program::Program,
 };
@@ -31,7 +30,7 @@ use crate::{
 struct Args {
     /// brainf*ck source code file
     #[arg(short = 's', long = "source", value_name = "FILE")]
-    source_file: String,
+    source_file: PathBuf,
 
     /// Number of tape cells (1..=16777216)
     #[arg(long, default_value_t = DEFAULT_CELLS)]
@@ -50,25 +49,19 @@ struct Args {
     debug: bool,
 }
 
-fn read_source_file(file: &str) -> std::io::Result<String> {
-    let mut f = File::open(file)?;
-    let mut source = String::new();
-    f.read_to_string(&mut source)?;
-    Ok(source)
-}
-
 fn main() -> std::io::Result<()> {
     let args = Args::parse();
-    let source = read_source_file(&args.source_file)?;
+    let document = Document::open(args.source_file)?;
+    let source = &document.saved;
 
     let (program, draft) = match Program::parse(source.clone()) {
         Ok(program) => (program, None),
         Err(error) if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() => (
             Program::parse(String::new()).unwrap(),
-            Some(Editor::invalid_source(source, error)),
+            Some(Editor::invalid_source(source.clone(), error)),
         ),
         Err(error) => {
-            eprintln!("{}:{error}", args.source_file);
+            eprintln!("{}:{error}", document.path.as_ref().unwrap().display());
             std::process::exit(1);
         }
     };
@@ -82,13 +75,7 @@ fn main() -> std::io::Result<()> {
     if args.no_motion {
         app.motion.toggle();
     }
-    app.filename = std::path::Path::new(&args.source_file)
-        .file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .chars()
-        .filter(|c| !c.is_control())
-        .collect();
+    app.document = document;
     let mut terminal = ratatui::init();
     let ret =
         execute!(std::io::stdout(), EnableBracketedPaste).and_then(|()| app.start(&mut terminal));
