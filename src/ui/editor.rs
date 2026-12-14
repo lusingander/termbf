@@ -192,3 +192,28 @@ fn previous_run(f: &mut Frame, app: &App, divider: u16, bottom: u16) {
         f.render_widget(Line::from(value).fg(MINT), row(y + 1 + n as u16));
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{interpreter::Interpreter, program::Program};
+    use ratatui::{Terminal, backend::TestBackend};
+
+    #[test]
+    fn source_marks_nested_pairs_and_unmatched_brackets_across_lines() {
+        let vm = Interpreter::new(Program::parse(String::new()).unwrap(), b"", 1, false).unwrap();
+        let mut app = App::new(vm, false);
+        let mut draft = Editor::new(Target::Source, "あ[+[\n-]]][".into());
+        draft.seek("あ".len());
+        app.editor = Some(draft);
+        let mut terminal = Terminal::new(TestBackend::new(24, 8)).unwrap();
+        terminal.draw(|f| crate::ui::render(f, &app)).unwrap();
+        let buf = terminal.backend().buffer();
+        assert_eq!(buf[(6, 1)].bg, Color::Yellow);
+        assert_eq!(buf[(7, 1)].fg, MINT);
+        assert_eq!(buf[(8, 1)].fg, Color::Yellow);
+        assert_eq!(buf[(6, 2)].bg, Color::Yellow);
+        assert_eq!(buf[(7, 2)].bg, Color::Red);
+        assert_eq!(buf[(8, 2)].bg, Color::Red);
+    }
+}

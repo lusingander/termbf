@@ -1024,3 +1024,96 @@ fn help_names_the_next_memory_view_without_switching() {
     }
     assert_eq!(app.view, View::Trace);
 }
+
+#[test]
+fn failed_apply_and_discard_keep_the_run_reversible() {
+    for source in [",.", ",.<", ",.+"] {
+        let mut app = test_app(source);
+        app.interpreter.set_input(b"A!");
+        app.advance(State::Running);
+        app.advance(State::Running);
+        if source.ends_with('<') {
+            app.advance(State::Running);
+        }
+        let expected = if app.state == State::Running {
+            State::Paused
+        } else {
+            app.state
+        };
+        let history = app.recent().copied().collect::<Vec<_>>();
+        press(&mut app, KeyCode::Char('e'));
+        app.editor.as_mut().unwrap().insert("あ\n語]");
+        press(&mut app, KeyCode::Esc);
+        press(&mut app, KeyCode::Char('a'));
+        assert_eq!(app.state, expected);
+        assert_eq!(app.editor.as_ref().unwrap().cursor(), "あ\n語".len());
+        for (w, h) in [(24, 8), (60, 18), (80, 24), (120, 40)] {
+            let view = screen(&app, w, h);
+            assert!(view.contains("2:2: unmatched ']'"));
+            assert!(view.contains("previous run"));
+            assert!(view.contains("OUTPUT   1 B"));
+        }
+        for key in [
+            KeyCode::Esc,
+            KeyCode::Char('c'),
+            KeyCode::Esc,
+            KeyCode::Char('d'),
+        ] {
+            press(&mut app, key);
+        }
+        assert!(app.editor.is_none());
+        assert_eq!(app.state, expected);
+        assert_eq!(app.interpreter.program().source(), source);
+        assert_eq!(app.interpreter.output(), b"A");
+        assert_eq!(app.interpreter.unread_input(), b"!");
+        assert_eq!(app.interpreter.memory(), b"A");
+        assert_eq!(app.recent().copied().collect::<Vec<_>>(), history);
+        press(&mut app, KeyCode::Left);
+        assert!(app.interpreter.output().is_empty());
+        press(&mut app, KeyCode::Left);
+        assert_eq!(app.interpreter.unread_input(), b"A!");
+    }
+}
+
+#[test]
+fn only_changed_valid_drafts_restart_the_vm() {
+    let mut app = test_app("+.");
+    press(&mut app, KeyCode::Right);
+    press(&mut app, KeyCode::Char('i'));
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.interpreter.total_step_count(), 1);
+    press(&mut app, KeyCode::Char('e'));
+    press(&mut app, KeyCode::Char('['));
+    let apply = KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL);
+    app.handle_key_event(apply);
+    assert!(app.editor.as_ref().unwrap().error.is_some());
+    press(&mut app, KeyCode::Delete);
+    press(&mut app, KeyCode::Char(','));
+    app.handle_key_event(apply);
+    assert_eq!(app.interpreter.program().source(), ",+.");
+    assert!(app.reads_input);
+    assert_eq!(app.state, State::Ready);
+    assert_eq!(app.interpreter.memory(), &[0]);
+    assert!(app.recent().next().is_none());
+    assert!(app.step_back().is_err());
+}
+
+#[test]
+fn invalid_startup_can_be_repaired_or_abandoned() {
+    for discard in [false, true] {
+        let mut app = test_app("");
+        let error = Program::parse("語]".into()).unwrap_err();
+        app.editor = Some(Editor::invalid_source("語]".into(), error));
+        assert!(screen(&app, 80, 24).contains("Discard quits"));
+        if !discard {
+            press(&mut app, KeyCode::Char('['));
+        }
+        press(&mut app, KeyCode::Esc);
+        press(&mut app, KeyCode::Char(if discard { 'd' } else { 'a' }));
+        assert_eq!(app.quit, discard);
+        if !discard {
+            assert_eq!(app.state, State::Ready);
+            assert_eq!(app.interpreter.program().source(), "語[]");
+        }
+    }
+}
