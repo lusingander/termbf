@@ -2,14 +2,21 @@ use super::*;
 
 pub(super) type Hint = (&'static str, &'static str);
 
-pub(super) fn key(text: impl Into<std::borrow::Cow<'static, str>>) -> Span<'static> {
-    Span::raw(text).fg(glow::GOLD).bold()
+pub(super) fn key(
+    theme: &ColorTheme,
+    text: impl Into<std::borrow::Cow<'static, str>>,
+) -> Span<'static> {
+    Span::raw(text).fg(theme.secondary).bold()
 }
 
 type RankedHint = (&'static str, &'static str, u8);
 
 // Reserve Help first. Drop the lowest priority action, last one first on ties.
-pub(super) fn playback_bar(width: u16, mut actions: Vec<RankedHint>) -> Line<'static> {
+pub(super) fn playback_bar(
+    theme: &ColorTheme,
+    width: u16,
+    mut actions: Vec<RankedHint>,
+) -> Line<'static> {
     let room = usize::from(width.saturating_sub(2));
     let help = ("?", "Help");
     let help_width = help.0.width() + 1 + help.1.width();
@@ -25,23 +32,28 @@ pub(super) fn playback_bar(width: u16, mut actions: Vec<RankedHint>) -> Line<'st
             .0;
         used -= action_width(&actions.remove(index));
     }
-    let mut line = Line::from(" ").bg(PANEL);
+    let mut line = Line::from(" ").bg(theme.panel);
     for (name, label, _) in actions {
-        line.push_span(key(name));
+        line.push_span(key(theme, name));
         line.push_span(" ");
-        line.push_span(label.fg(MUTED));
+        line.push_span(label.fg(theme.muted));
         line.push_span("  ");
     }
     line.push_span(" ".repeat(room.saturating_sub(used + help_width)));
-    line.push_span(key(help.0));
+    line.push_span(key(theme, help.0));
     line.push_span(" ");
-    line.push_span(help.1.fg(MUTED));
+    line.push_span(help.1.fg(theme.muted));
     line
 }
 
 // Try the full labels, then compact ones, before dropping optional actions.
 // The last group (e.g. Esc Close) always gets room first.
-pub(super) fn bar(width: u16, actions: &[Hint], tail: &[Hint]) -> Line<'static> {
+pub(super) fn bar(
+    theme: &ColorTheme,
+    width: u16,
+    actions: &[Hint],
+    tail: &[Hint],
+) -> Line<'static> {
     let room = usize::from(width.saturating_sub(2));
     let description = |label: &str| usize::from(!label.is_empty()) + label.width();
     let group_width = |group: &[Hint]| {
@@ -53,7 +65,7 @@ pub(super) fn bar(width: u16, actions: &[Hint], tail: &[Hint]) -> Line<'static> 
     };
     let reserved = group_width(tail) + if tail.is_empty() { 0 } else { 3 };
     let compact = width < 80 && group_width(actions) + reserved > room;
-    let mut line = Line::from(" ").bg(PANEL);
+    let mut line = Line::from(" ").bg(theme.panel);
     let mut used = 0;
     for (group, reserve, tight) in [
         (actions, reserved, false),
@@ -61,9 +73,9 @@ pub(super) fn bar(width: u16, actions: &[Hint], tail: &[Hint]) -> Line<'static> 
     ] {
         let mut gap: usize = if used == 0 { 0 } else { 3 };
         for &(name, label) in group {
-            let mut shortcut = key(name);
+            let mut shortcut = key(theme, name);
             if compact && let Some(rest) = name.strip_prefix("Ctrl+") {
-                shortcut = key(format!("^{rest}"));
+                shortcut = key(theme, format!("^{rest}"));
             }
             let next = used + gap + shortcut.width() + description(label);
             if next + reserve > room {
@@ -75,7 +87,7 @@ pub(super) fn bar(width: u16, actions: &[Hint], tail: &[Hint]) -> Line<'static> 
             line.push_span(shortcut);
             if !label.is_empty() {
                 line.push_span(" ");
-                line.push_span(label.white());
+                line.push_span(label.fg(theme.text));
             }
             used = next;
             gap = if tight { 1 } else { 2 };
@@ -90,12 +102,13 @@ mod tests {
 
     #[test]
     fn playback_preserves_keys_and_mutes_only_the_descriptions() {
-        let line = playback_bar(24, vec![("Space", "Play", 0), ("q", "Quit", 0)]);
+        let theme = &ColorTheme::default();
+        let line = playback_bar(theme, 24, vec![("Space", "Play", 0), ("q", "Quit", 0)]);
         assert_eq!(line.to_string(), " Space Play      ? Help");
         for span in line.spans {
             match span.content.as_ref() {
-                "Space" | "?" => assert_eq!(span.style.fg, Some(glow::GOLD)),
-                "Play" | "Help" => assert_eq!(span.style.fg, Some(MUTED)),
+                "Space" | "?" => assert_eq!(span.style.fg, Some(theme.secondary)),
+                "Play" | "Help" => assert_eq!(span.style.fg, Some(theme.muted)),
                 _ => assert!(span.content.trim().is_empty()),
             }
         }
@@ -103,11 +116,13 @@ mod tests {
 
     #[test]
     fn fit_whole_actions_by_terminal_columns() {
+        let theme = &ColorTheme::default();
         let actions = [("x", "全é👩‍💻"), ("y", "Next")];
-        assert_eq!(bar(9, &actions, &[]).to_string(), " x 全é👩‍💻");
-        assert_eq!(bar(8, &actions[..1], &[]).to_string(), " ");
+        assert_eq!(bar(theme, 9, &actions, &[]).to_string(), " x 全é👩‍💻");
+        assert_eq!(bar(theme, 8, &actions[..1], &[]).to_string(), " ");
         assert_eq!(
             bar(
+                theme,
                 24,
                 &[("Space", "Play"), ("hl", "Step")],
                 &[("?", "Help"), ("q", "")]

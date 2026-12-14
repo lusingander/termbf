@@ -27,6 +27,7 @@ use crate::{
     document::Document,
     event::{self, Clock, Speed},
     interpreter::{Change, Interpreter, RuntimeError, StepEvent},
+    theme::ColorTheme,
     ui,
     widget::memory::{TapeWindow, ValueFormat},
 };
@@ -72,6 +73,7 @@ impl View {
 }
 
 pub struct App {
+    pub theme: ColorTheme,
     pub view: View,
     pub focus: bool,
     pub help_scroll: Option<usize>,
@@ -99,6 +101,7 @@ pub struct App {
 impl App {
     pub fn new(interpreter: Interpreter, debug: bool) -> App {
         App {
+            theme: ColorTheme::default(),
             state: State::initial(&interpreter),
             rewind_notice: None,
             editor: None,

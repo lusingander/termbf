@@ -3,6 +3,7 @@ mod document;
 mod event;
 mod interpreter;
 mod program;
+mod theme;
 mod ui;
 mod widget;
 

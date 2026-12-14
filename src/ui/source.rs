@@ -1,6 +1,6 @@
 use ratatui::{
     layout::Rect,
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
     text::{Line, Span, Text},
 };
 use unicode_segmentation::UnicodeSegmentation;
@@ -12,6 +12,7 @@ use crate::{
 };
 
 pub(super) fn source_text(app: &App, area: Rect) -> Text<'_> {
+    let theme = &app.theme;
     let vm = &app.interpreter;
     let program = vm.program();
     let last = app.recent().next();
@@ -86,7 +87,7 @@ pub(super) fn source_text(app: &App, area: Rect) -> Text<'_> {
         .map(|(i, (start, text))| {
             let current = active.is_some() && i == line;
             let mark = if current { '›' } else { ' ' };
-            let color = if current { Color::Yellow } else { super::MUTED };
+            let color = if current { theme.active } else { theme.muted };
             let mut spans = vec![Span::styled(format!("{mark}{:>digits$}  ", i + 1), color)];
             if width < 3 {
                 return Line::from(spans);
@@ -98,40 +99,39 @@ pub(super) fn source_text(app: &App, area: Rect) -> Text<'_> {
                 .map_or(0, |byte| byte - start);
             let (left, right) = window(text, anchor, width);
             if left > 0 {
-                spans.push(Span::styled("…", Color::DarkGray));
+                spans.push(Span::styled("…", theme.comment));
             }
             for (offset, glyph) in text[left..right].grapheme_indices(true) {
                 let byte = start + left + offset;
                 let mut style = if Some(byte) == focus {
                     let bg = if matches!(app.state, State::Error(_)) {
-                        Color::Red
+                        theme.error
                     } else {
-                        Color::Yellow
+                        theme.active
                     };
                     Style::new()
-                        .fg(Color::Black)
+                        .fg(theme.ink)
                         .bg(bg)
                         .add_modifier(Modifier::BOLD)
                 } else if Some(byte) == jump {
                     Style::new()
-                        .fg(Color::LightMagenta)
+                        .fg(theme.branch)
                         .add_modifier(Modifier::UNDERLINED)
                 } else if recent.contains(&byte) {
-                    Style::new().fg(Color::Cyan)
+                    Style::new().fg(theme.instruction(glyph.as_bytes()[0]))
                 } else if "><+-.,[]".contains(glyph) {
-                    Style::new().fg(if current { Color::White } else { Color::Gray })
+                    Style::new().fg(if current { theme.text } else { theme.secondary })
                 } else {
-                    Style::new().fg(Color::DarkGray)
+                    Style::new().fg(theme.comment)
                 };
                 if let Some((range, head, t)) = &scope
                     && range.contains(&byte)
                     && Some(byte) != focus
                 {
-                    let violet = ratatui::style::Color::Rgb(192, 154, 255);
                     let intensity = if byte == *head { 0.85 } else { 0.20 };
                     style = style.bg(super::glow::blend(
-                        super::PANEL,
-                        violet,
+                        theme.panel,
+                        theme.branch,
                         intensity * (1. - t),
                     ));
                     if byte == *head {
@@ -141,11 +141,11 @@ pub(super) fn source_text(app: &App, area: Rect) -> Text<'_> {
                 spans.push(Span::styled(display(glyph), style));
             }
             if right < text.len() {
-                spans.push(Span::styled("…", Color::DarkGray));
+                spans.push(Span::styled("…", theme.comment));
             }
             let row = Line::from(spans);
             if current {
-                row.style(Style::new().bg(super::PANEL))
+                row.style(Style::new().bg(theme.panel))
             } else {
                 row
             }

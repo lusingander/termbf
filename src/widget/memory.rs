@@ -1,9 +1,5 @@
-use ratatui::{
-    buffer::Buffer,
-    layout::Rect,
-    style::{Color, Style},
-    widgets::Widget,
-};
+use crate::theme::ColorTheme;
+use ratatui::{buffer::Buffer, layout::Rect, style::Style, widgets::Widget};
 
 #[derive(Clone, Copy, Debug)]
 pub struct TapeWindow {
@@ -81,6 +77,7 @@ pub(crate) fn ascii(byte: u8) -> String {
 }
 
 pub struct Memory<'a> {
+    pub theme: &'a ColorTheme,
     pub window: TapeWindow,
     pub bytes: &'a [u8],
     pub ptr: usize,
@@ -137,34 +134,35 @@ impl Memory<'_> {
             let left = area.x + (i * window.width / window.count) as u16;
             let right = area.x + ((i + 1) * window.width / window.count) as u16;
             let active = address == self.ptr;
-            let style = if active {
-                Style::new().bg(Color::Yellow).fg(Color::Black).bold()
-            } else if offset == 0 {
-                Style::new().bg(Color::Rgb(21, 34, 46)).fg(Color::Gray)
-            } else {
-                Style::new().fg(Color::Gray)
-            };
+            let theme = self.theme;
             let y = area.bottom() - 2;
-            buf.set_style(Rect::new(left, y, right - left, 2), style);
-            if active && area.height >= 3 {
-                buf.set_string(center, y - 1, "▼", Style::new().fg(Color::Yellow));
-            }
             let addr = format!("{address:02}");
+            let label = self.format.label(value);
+            let mut style = Style::new().fg(theme.secondary);
+            if offset == 0 {
+                style = style.bg(theme.panel);
+                buf.set_style(Rect::new(left, y, right - left, 2), style);
+            }
+            if active {
+                // Keep the highlight close to the digits even on very wide tapes.
+                let width = (addr.len().max(label.len()) as u16 + 2).min(right - left);
+                let start = (center - width / 2).clamp(left, right - width);
+                style = Style::new().bg(theme.active).fg(theme.ink);
+                buf.set_style(Rect::new(start, y, width, 2), style);
+                if area.height >= 3 {
+                    buf.set_string(center, y - 1, "▼", theme.active);
+                }
+            }
             if addr.len() > usize::from(right - left) {
                 continue;
             }
-            let address_style = if active {
-                style.not_bold()
-            } else {
-                style.fg(Color::Rgb(127, 149, 171))
-            };
+            let address_style = if active { style } else { style.fg(theme.muted) };
             let value_style = if !active && value == 0 {
                 style
             } else {
                 style.bold()
             };
             buf.set_string(center - addr.len() as u16 / 2, y, addr, address_style);
-            let label = self.format.label(value);
             buf.set_string(center - label.len() as u16 / 2, y + 1, label, value_style);
         }
     }
@@ -209,6 +207,7 @@ mod tests {
 
     #[test]
     fn shows_the_final_address_and_value_after_resize() {
+        let theme = ColorTheme::default();
         let mut bytes = vec![0; 70_000];
         bytes[69_999] = 0xff;
         for width in [24, 40, 60, 80, 120] {
@@ -217,6 +216,7 @@ mod tests {
             let area = Rect::new(0, 0, width, 3);
             let mut buf = Buffer::empty(area);
             Memory {
+                theme: &theme,
                 window,
                 bytes: &bytes,
                 format: ValueFormat::Hex,
@@ -226,7 +226,7 @@ mod tests {
             let x = window.center(69_999).unwrap();
             assert_eq!(buf[(x, 0)].symbol(), "▼");
             assert_eq!(buf[(x, 2)].symbol(), "F");
-            assert_eq!(buf[(x, 2)].bg, Color::Yellow);
+            assert_eq!(buf[(x, 2)].bg, theme.active);
             let addr: String = (x - 2..=x + 2).map(|x| buf[(x, 1)].symbol()).collect();
             assert_eq!(addr, "69999");
         }
@@ -234,11 +234,13 @@ mod tests {
 
     #[test]
     fn tape_rows_keep_partial_edges_aligned_and_show_each_address_once() {
+        let theme = ColorTheme::default();
         let bytes = (0..19).collect::<Vec<u8>>();
         for base in [0, 5, 11] {
             let ptr = base + 3;
             let window = TapeWindow::follow(base, ptr, bytes.len(), 80);
             let memory = Memory {
+                theme: &theme,
                 window,
                 bytes: &bytes,
                 ptr,
@@ -250,7 +252,7 @@ mod tests {
             memory.render(current, &mut buf);
             assert_eq!(
                 buf[(window.center(ptr).unwrap(), current.y)].bg,
-                Color::Yellow
+                theme.active
             );
             let mut seen = Vec::new();
             for y in (0..8).step_by(2) {

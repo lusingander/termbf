@@ -1,6 +1,6 @@
 use ratatui::{buffer::Buffer, style::Color};
 
-use super::{App, Change, Layout, MINT, PANEL, Scene, State, View};
+use super::{App, Change, Layout, Scene, State, View};
 
 pub(super) fn blend(from: Color, to: Color, t: f32) -> Color {
     let (Color::Rgb(r, g, b), Color::Rgb(x, y, z)) = (from, to) else {
@@ -22,6 +22,7 @@ fn highlight_cell(buf: &mut Buffer, parts: &Layout, app: &App, x: u16, color: Co
 }
 
 pub(super) fn tape(buf: &mut Buffer, parts: &Layout, app: &App) {
+    let theme = &app.theme;
     let window = app.tape_window(parts.tape.width);
     for pulse in app.motion.iter() {
         let event = pulse.event;
@@ -30,10 +31,10 @@ pub(super) fn tape(buf: &mut Buffer, parts: &Layout, app: &App) {
         };
         let t = pulse.progress();
         let active = event.ptr_after == app.interpreter.current_ptr();
-        let base = if active { GOLD } else { PANEL };
-        let color = match event.change {
+        let base = if active { theme.active } else { theme.panel };
+        let color = theme.change(event.change);
+        match event.change {
             Change::Write { before, after } if before.wrapping_sub(1) == after => {
-                let coral = Color::Rgb(255, 137, 105);
                 // Let the pulse expand into the padding, never into a neighboring cell.
                 let radius = (parts.tape.width / window.count as u16 / 2).min(8);
                 let front = 1. + t * f32::from(radius - 1);
@@ -41,14 +42,12 @@ pub(super) fn tape(buf: &mut Buffer, parts: &Layout, app: &App) {
                     let strength = (1. - (f32::from(distance) - front).abs()).max(0.) * (1. - t);
                     if strength > 0. {
                         for col in [x - 1 - distance, x + distance] {
-                            buf[(col, parts.tape.bottom() - 1)]
-                                .set_bg(blend(base, coral, strength));
+                            let cell = &mut buf[(col, parts.tape.bottom() - 1)];
+                            cell.set_bg(blend(cell.bg, color, strength));
                         }
                     }
                 }
-                coral
             }
-            Change::Write { .. } => MINT,
             Change::Move => {
                 if app.view == View::Trace
                     && !pulse.shifted
@@ -63,24 +62,21 @@ pub(super) fn tape(buf: &mut Buffer, parts: &Layout, app: &App) {
                             (1. - (head - col as f32).abs() / 4.).max(0.) * (1. - t)
                         };
                         if intensity > 0. {
-                            buf[(col, parts.trace.bottom() - 1)]
-                                .set_bg(blend(PANEL, CYAN, intensity));
+                            buf[(col, parts.trace.bottom() - 1)].set_bg(blend(
+                                theme.panel,
+                                color,
+                                intensity,
+                            ));
                         }
                     }
                 }
-                CYAN
             }
-            Change::Branch { .. } => Color::Rgb(192, 154, 255),
-            Change::Input { .. } => blend(CYAN, Color::Rgb(255, 255, 255), 0.4),
-            Change::Output { .. } => Color::Rgb(255, 250, 205),
-        };
+            _ => {}
+        }
         let strength = if active { 1. - t } else { 0.35 * (1. - t) };
         highlight_cell(buf, parts, app, x, blend(base, color, strength));
     }
 }
-
-pub(super) const GOLD: Color = Color::Rgb(255, 220, 113);
-const CYAN: Color = Color::Rgb(86, 186, 202);
 
 pub(super) fn transfers(
     buf: &mut Buffer,
@@ -89,18 +85,19 @@ pub(super) fn transfers(
     glyph: Option<u16>,
     tail: Option<(u16, u16)>,
 ) {
+    let theme = &app.theme;
     let window = app.tape_window(parts.tape.width);
     for pulse in app.motion.iter() {
         let event = pulse.event;
         let t = pulse.progress();
-        let (row, target, color, travel) = match event.change {
+        let (row, target, travel) = match event.change {
             Change::Input { .. } if !parts.input.is_empty() => {
                 // The unread byte already points ahead. Light the consumed count instead.
                 let end = 7 + app.interpreter.input_pos().to_string().len() as u16;
                 for col in 1..end.min(parts.input.width) {
-                    buf[(col, parts.input.y)].set_fg(blend(GOLD, CYAN, t));
+                    buf[(col, parts.input.y)].set_fg(blend(theme.io, theme.muted, t));
                 }
-                (parts.input.y, 7, CYAN, 1. - t)
+                (parts.input.y, 7, 1. - t)
             }
             Change::Output { .. } => {
                 let ms = pulse.age.as_secs_f32() * 1000.;
@@ -109,18 +106,18 @@ pub(super) fn transfers(
                     for col in 0..5 {
                         let fade = (sweep * 5. - col as f32).clamp(0., 1.);
                         for y in parts.banner.top()..parts.banner.bottom() {
-                            buf[(x + col, y)].set_fg(blend(GOLD, MINT, fade));
+                            buf[(x + col, y)].set_fg(blend(theme.io, theme.output, fade));
                         }
                     }
                 }
                 if let Some(pos) = tail {
-                    buf[pos].set_fg(blend(GOLD, MINT, sweep));
+                    buf[pos].set_fg(blend(theme.io, theme.output, sweep));
                 }
                 let target = glyph
                     .map(|x| x + 2)
                     .or_else(|| tail.map(|p| p.0))
                     .unwrap_or(1);
-                (parts.output_title.y, target, GOLD, ms / 140.)
+                (parts.output_title.y, target, ms / 140.)
             }
             _ => continue,
         };
@@ -145,20 +142,20 @@ pub(super) fn transfers(
                     continue;
                 }
                 let cell = &mut buf[(col, y)];
-                cell.set_bg(blend(cell.bg, color, strength));
+                cell.set_bg(blend(cell.bg, theme.io, strength));
             }
         }
     }
 }
 
 pub(super) fn transition(buf: &mut Buffer, parts: &Layout, app: &App) {
+    let theme = &app.theme;
     let window = app.tape_window(parts.tape.width);
     let x = window.center(app.interpreter.current_ptr()).unwrap();
     if matches!(app.state, State::Error(_)) {
-        let red = Color::Rgb(255, 102, 122);
         let color = match app.motion.scene() {
-            Some((Scene::Error, t)) => blend(Color::Rgb(255, 210, 210), red, t),
-            _ => red,
+            Some((Scene::Error, t)) => blend(theme.flash, theme.error, t),
+            _ => theme.error,
         };
         highlight_cell(buf, parts, app, x, color);
         return;
@@ -171,7 +168,7 @@ pub(super) fn transition(buf: &mut Buffer, parts: &Layout, app: &App) {
                 for col in edge.min(x)..=edge.max(x) {
                     let light = (1. - (head - col as f32).abs() / 5.).max(0.);
                     if light > 0. {
-                        buf[(col, y)].set_bg(blend(PANEL, GOLD, light * 0.55));
+                        buf[(col, y)].set_bg(blend(theme.panel, theme.active, light * 0.55));
                     }
                 }
             }
@@ -197,7 +194,7 @@ pub(super) fn transition(buf: &mut Buffer, parts: &Layout, app: &App) {
                     let cell = &mut buf[(col, row.y)];
                     let strength = 1. - (col as f32 - head).abs() / 6.;
                     if strength > 0. && cell.symbol() != " " {
-                        cell.set_fg(blend(cell.fg, GOLD, strength));
+                        cell.set_fg(blend(cell.fg, theme.io, strength));
                     }
                 }
             }
@@ -219,13 +216,15 @@ pub(super) fn transition(buf: &mut Buffer, parts: &Layout, app: &App) {
                 } else {
                     '·'
                 };
-                buf[(col, row)].set_char(ch).set_fg(blend(GOLD, PANEL, t));
+                buf[(col, row)]
+                    .set_char(ch)
+                    .set_fg(blend(theme.io, theme.panel, t));
             }
             for y in bottom..=row {
                 let strength = (1. - (head - y as f32).abs()).max(0.);
                 if strength > 0. {
                     let cell = &mut buf[(col, y)];
-                    cell.set_bg(blend(cell.bg, Color::Rgb(255, 250, 205), strength * 0.45));
+                    cell.set_bg(blend(cell.bg, theme.io, strength * 0.45));
                 }
             }
         }
@@ -242,7 +241,9 @@ pub(super) fn transition(buf: &mut Buffer, parts: &Layout, app: &App) {
                 let lifetime = ((i * 37 + addr * 13 + 47) % 64 + 1) as f32 / 64.;
                 let y = parts.trace.bottom() - 1 - (i / 4) as u16;
                 if lifetime > t && col < parts.trace.width {
-                    buf[(col, y)].set_char('·').set_fg(blend(MINT, PANEL, t));
+                    buf[(col, y)]
+                        .set_char('·')
+                        .set_fg(blend(theme.accent, theme.panel, t));
                 }
             }
         }

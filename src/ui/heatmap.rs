@@ -1,6 +1,6 @@
 use ratatui::{Frame, layout::Rect, style::Stylize, text::Line};
 
-use super::{App, Layout, MINT, MUTED, PANEL, band, glow};
+use super::{App, Layout, band, glow};
 
 struct Heatmap {
     cells: usize,
@@ -38,6 +38,7 @@ impl Heatmap {
 }
 
 pub(super) fn render(f: &mut Frame, parts: &Layout, app: &App) {
+    let theme = &app.theme;
     let mut grid = parts.trace;
     let compact = parts.trace_title.is_empty();
     let lines = if grid.width < 60 { 2 } else { 1 };
@@ -69,7 +70,7 @@ pub(super) fn render(f: &mut Frame, parts: &Layout, app: &App) {
     let marker = format!("◆{}", map.hits[current]);
     if title.height == 2 {
         for (row, text) in title.rows().zip([format!("{range} {marker}"), map.unit()]) {
-            f.render_widget(Line::from(text).fg(MUTED).bg(PANEL), row);
+            f.render_widget(Line::from(text).fg(theme.muted).bg(theme.panel), row);
         }
     } else {
         let unit = if map.hits[current] == 1 {
@@ -79,9 +80,10 @@ pub(super) fn render(f: &mut Frame, parts: &Layout, app: &App) {
         };
         band(
             f,
+            theme,
             title,
             "HEATMAP",
-            &format!("{range} {} {marker} {unit}", map.unit()),
+            format!("{range} {} {marker} {unit}", map.unit()),
         );
     }
 
@@ -103,12 +105,12 @@ pub(super) fn render(f: &mut Frame, parts: &Layout, app: &App) {
             5..=15 => ('▓', 0.8),
             _ => ('█', 1.0),
         };
-        let color = glow::blend(PANEL, MINT, intensity);
+        let color = glow::blend(theme.panel, theme.accent, intensity);
         for y in top..bottom {
             for x in left..right {
                 let cell = &mut buf[(grid.x + x as u16, grid.y + y as u16)];
                 if bin == current && x == (left + right) / 2 && y == (top + bottom) / 2 {
-                    cell.set_char('◆').set_fg(glow::GOLD);
+                    cell.set_char('◆').set_fg(theme.active);
                 } else {
                     cell.set_char(symbol).set_fg(color);
                 }

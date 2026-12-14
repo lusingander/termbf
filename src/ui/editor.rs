@@ -30,21 +30,14 @@ impl Brackets {
         brackets
     }
 
-    fn style(&self, index: usize, glyph: &str) -> Style {
+    fn style(&self, theme: &ColorTheme, index: usize, glyph: &str) -> Style {
         if self.unmatched.contains(&index) {
-            return Style::new().white().on_red().bold();
+            return Style::new().fg(theme.ink).bg(theme.error).bold();
         }
         if self.pair.is_some_and(|(a, b)| index == a || index == b) {
-            return Style::new().black().on_yellow().bold();
+            return Style::new().fg(theme.ink).bg(theme.active).bold();
         }
-        let color = match glyph.as_bytes()[0] {
-            b'+' | b'-' => MINT,
-            b'>' | b'<' => Color::Cyan,
-            b'[' | b']' => Color::Yellow,
-            b'.' | b',' => Color::Magenta,
-            _ => MUTED,
-        };
-        Style::new().fg(color)
+        Style::new().fg(theme.instruction(glyph.as_bytes()[0]))
     }
 }
 
@@ -80,6 +73,7 @@ fn window(body: &str, width: usize, cursor: usize, other: usize) -> (usize, usiz
 }
 
 pub(super) fn render(f: &mut Frame, app: &App, draft: &Editor) {
+    let theme = &app.theme;
     let area = f.area();
     let row = |y| Rect::new(0, y, area.width, 1);
     let source = draft.target == Target::Source;
@@ -108,7 +102,7 @@ pub(super) fn render(f: &mut Frame, app: &App, draft: &Editor) {
     } else {
         format!("{title}  {name}{marker}")
     };
-    band(f, row(0), &heading, &stats);
+    band(f, theme, row(0), &heading, stats);
 
     let divider = area.height - (area.height / 3).clamp(3, 8);
     let height = usize::from(divider - 1);
@@ -129,7 +123,10 @@ pub(super) fn render(f: &mut Frame, app: &App, draft: &Editor) {
         }
         let y = (1 + i - top) as u16;
         let label = format!(" {:>gutter$}  ", i + 1);
-        let mut spans = vec![Span::styled(label, if i == line { MINT } else { MUTED })];
+        let mut spans = vec![Span::styled(
+            label,
+            if i == line { theme.active } else { theme.muted },
+        )];
         let body = if i + 1 < count {
             raw.strip_suffix('\r').unwrap_or(raw)
         } else {
@@ -155,7 +152,7 @@ pub(super) fn render(f: &mut Frame, app: &App, draft: &Editor) {
         let other = pair.map_or(selection.end.clamp(start, end), |p| p + 1);
         let (left, right) = window(body, width, anchor - start, other - start);
         if left > 0 {
-            spans.push(Span::styled("…", MUTED));
+            spans.push(Span::styled("…", theme.muted));
         }
         let mut x = gutter + 3 + usize::from(left > 0);
         for (byte, glyph) in body[left..right].grapheme_indices(true) {
@@ -166,16 +163,16 @@ pub(super) fn render(f: &mut Frame, app: &App, draft: &Editor) {
             }
             let mut style = brackets
                 .as_ref()
-                .map_or(Style::new(), |b| b.style(index, glyph));
+                .map_or(Style::new(), |b| b.style(theme, index, glyph));
             if selection.contains(&index) {
-                style = style.on_blue();
+                style = style.fg(theme.text).bg(theme.selection);
             }
             spans.push(Span::styled(glyph, style));
         }
         if right < body.len() {
-            spans.push(Span::styled("…", MUTED));
+            spans.push(Span::styled("…", theme.muted));
         } else if selection.contains(&end) {
-            spans.push(Span::raw(" ").on_blue());
+            spans.push(Span::raw(" ").bg(theme.selection));
         }
         if i == line && !draft.confirm && app.dialog.is_none() {
             f.set_cursor_position((x as u16, y));
@@ -185,9 +182,9 @@ pub(super) fn render(f: &mut Frame, app: &App, draft: &Editor) {
 
     let bottom = area.height - 1;
     if draft.initial {
-        band(f, row(divider), "NO PREVIOUS RUN", "");
+        band(f, theme, row(divider), "NO PREVIOUS RUN", "");
         f.render_widget(
-            Line::from(" Discard quits termbf").fg(MUTED),
+            Line::from(" Discard quits termbf").fg(theme.muted),
             row(divider + 1),
         );
     } else {
@@ -200,9 +197,9 @@ pub(super) fn render(f: &mut Frame, app: &App, draft: &Editor) {
         } else {
             [("a", "Apply"), ("d", "Discard"), ("c", "Continue")]
         };
-        keys::bar(area.width, &[], &choices)
+        keys::bar(theme, area.width, &[], &choices)
     } else if let Some(error) = &draft.error {
-        Line::from(error.as_str()).red().bg(PANEL)
+        Line::from(error.as_str()).fg(theme.error).bg(theme.panel)
     } else {
         let mut actions = vec![("Esc", "Menu"), ("Ctrl+Enter", "Apply")];
         if source {
@@ -215,12 +212,13 @@ pub(super) fn render(f: &mut Frame, app: &App, draft: &Editor) {
             ]);
         }
         actions.extend([("Ctrl+Z", "Undo"), ("Ctrl+Y", "Redo")]);
-        keys::bar(area.width, &actions, &[])
+        keys::bar(theme, area.width, &actions, &[])
     };
     f.render_widget(footer, row(bottom));
 }
 
 fn previous_run(f: &mut Frame, app: &App, divider: u16, bottom: u16) {
+    let theme = &app.theme;
     let area = f.area();
     let row = |y| Rect::new(0, y, area.width, 1);
     let vm = &app.interpreter;
@@ -233,12 +231,13 @@ fn previous_run(f: &mut Frame, app: &App, divider: u16, bottom: u16) {
     } else {
         String::new()
     };
-    band(f, row(divider), "PREVIOUS RUN", &summary);
+    band(f, theme, row(divider), "PREVIOUS RUN", summary);
 
     let mut y = divider + 1;
     if bottom - y >= 4 {
         f.render_widget(
             Memory {
+                theme,
                 window: app.tape_window(area.width),
                 bytes: vm.memory(),
                 format: app.value_format,
@@ -249,12 +248,12 @@ fn previous_run(f: &mut Frame, app: &App, divider: u16, bottom: u16) {
         y += 2;
     }
     f.render_widget(
-        Line::from(format!(" OUTPUT   {} B", vm.output().len())).fg(MUTED),
+        Line::from(format!(" OUTPUT   {} B", vm.output().len())).fg(theme.muted),
         row(y),
     );
     let rows = bottom - y - 1;
     for (n, value) in app.output.lines(vm.output(), rows).into_iter().enumerate() {
-        f.render_widget(Line::from(value).fg(MUTED), row(y + 1 + n as u16));
+        f.render_widget(Line::from(value).fg(theme.muted), row(y + 1 + n as u16));
     }
     f.buffer_mut().set_style(
         Rect::new(0, divider + 1, area.width, bottom - divider - 1),
@@ -286,11 +285,11 @@ mod tests {
         };
         let (buf, cursor) = draw(&app);
         assert_eq!(buf[cursor].symbol(), "[");
-        assert_eq!(buf[cursor].bg, Color::Yellow);
+        assert_eq!(buf[cursor].bg, app.theme.active);
         assert!(
             buf.content()
                 .iter()
-                .any(|c| c.symbol() == "]" && c.bg == Color::Yellow)
+                .any(|c| c.symbol() == "]" && c.bg == app.theme.active)
         );
         assert_eq!((4..24).filter(|&x| buf[(x, 1)].symbol() == "…").count(), 2);
         let draft = app.editor.as_mut().unwrap();
@@ -307,7 +306,7 @@ mod tests {
             assert!(
                 buf.content()
                     .iter()
-                    .any(|c| c.symbol() == glyph && c.bg == Color::Blue)
+                    .any(|c| c.symbol() == glyph && c.bg == app.theme.selection)
             );
         }
         app.editor.as_mut().unwrap().seek(text.len());
@@ -327,11 +326,11 @@ mod tests {
         let mut terminal = Terminal::new(TestBackend::new(24, 8)).unwrap();
         terminal.draw(|f| crate::ui::render(f, &app)).unwrap();
         let buf = terminal.backend().buffer();
-        assert_eq!(buf[(6, 1)].bg, Color::Yellow);
-        assert_eq!(buf[(7, 1)].fg, MINT);
-        assert_eq!(buf[(8, 1)].fg, Color::Yellow);
-        assert_eq!(buf[(6, 2)].bg, Color::Yellow);
-        assert_eq!(buf[(7, 2)].bg, Color::Red);
-        assert_eq!(buf[(8, 2)].bg, Color::Red);
+        assert_eq!(buf[(6, 1)].bg, app.theme.active);
+        assert_eq!(buf[(7, 1)].fg, app.theme.add);
+        assert_eq!(buf[(8, 1)].fg, app.theme.branch);
+        assert_eq!(buf[(6, 2)].bg, app.theme.active);
+        assert_eq!(buf[(7, 2)].bg, app.theme.error);
+        assert_eq!(buf[(8, 2)].bg, app.theme.error);
     }
 }

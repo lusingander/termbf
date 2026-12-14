@@ -1,9 +1,10 @@
-use ratatui::{buffer::Buffer, layout::Rect, style::Color};
+use ratatui::{buffer::Buffer, layout::Rect};
 
-use super::{App, Change, MINT, MUTED, PANEL, glow};
+use super::{App, Change, glow};
 use crate::widget::memory::TapeWindow;
 
 pub(super) fn render(buf: &mut Buffer, area: Rect, window: TapeWindow, app: &App) {
+    let theme = &app.theme;
     if area.height < 4 {
         return;
     }
@@ -15,11 +16,11 @@ pub(super) fn render(buf: &mut Buffer, area: Rect, window: TapeWindow, app: &App
         let center = window.center(addr).unwrap();
         let value = app.interpreter.memory()[addr];
         let on = if addr == app.interpreter.current_ptr() {
-            glow::GOLD
+            theme.active
         } else {
-            MINT
+            theme.accent
         };
-        let mut colors = [PANEL; 8];
+        let mut colors = [theme.panel; 8];
         for (bit, color) in colors.iter_mut().enumerate() {
             if value & (1 << bit) != 0 {
                 *color = on;
@@ -41,7 +42,7 @@ pub(super) fn render(buf: &mut Buffer, area: Rect, window: TapeWindow, app: &App
             let strength = (1. - pulse.age.as_secs_f32() / 0.18).max(0.);
             for (bit, color) in colors.iter_mut().enumerate() {
                 if (before ^ after) & (1 << bit) != 0 {
-                    *color = glow::blend(*color, Color::Rgb(255, 255, 255), strength);
+                    *color = glow::blend(*color, theme.flash, strength);
                 }
             }
             break;
@@ -53,21 +54,21 @@ pub(super) fn render(buf: &mut Buffer, area: Rect, window: TapeWindow, app: &App
             if addr == window.base && !packed {
                 buf[(0, y)]
                     .set_char(char::from(b'0' + bit as u8))
-                    .set_fg(MUTED);
+                    .set_fg(theme.muted);
             }
             let upper = colors[bit as usize];
             let (symbol, fg, bg) = if packed {
                 let lower = colors[bit as usize - 1];
                 match (value >> (bit - 1)) & 3 {
-                    0 if upper == lower => (' ', PANEL, upper),
+                    0 if upper == lower => (' ', theme.panel, upper),
                     1 => ('▄', lower, upper),
-                    3 if upper == lower => ('█', upper, PANEL),
+                    3 if upper == lower => ('█', upper, theme.panel),
                     _ => ('▀', upper, lower),
                 }
             } else if value & (1 << bit) != 0 {
-                ('█', upper, PANEL)
+                ('█', upper, theme.panel)
             } else {
-                (' ', PANEL, upper)
+                (' ', theme.panel, upper)
             };
             for x in center - radius..=center + radius {
                 buf[(x, y)].set_char(symbol).set_fg(fg).set_bg(bg);

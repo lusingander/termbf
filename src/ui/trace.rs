@@ -6,16 +6,10 @@ use crate::{
     widget::memory::TapeWindow,
 };
 
-const GUIDE: Color = Color::Rgb(43, 59, 73);
-const ADD: (u8, u8, u8) = (80, 230, 195);
-const SUB: (u8, u8, u8) = (255, 137, 105);
-const JUMP: (u8, u8, u8) = (192, 154, 255);
-const OUT: (u8, u8, u8) = (255, 220, 113);
-const RAIL: (u8, u8, u8) = (86, 186, 202);
+use super::{ColorTheme, glow};
 
-fn shade((r, g, b): (u8, u8, u8), age: usize, capacity: usize) -> Color {
-    let fade = |v: u8| (usize::from(v) * (5 * capacity - 4 * age) / (5 * capacity)) as u8;
-    Color::Rgb(fade(r), fade(g), fade(b))
+fn shade(theme: &ColorTheme, color: Color, age: usize, capacity: usize) -> Color {
+    glow::blend(color, theme.background, 0.8 * age as f32 / capacity as f32)
 }
 
 // Each terminal cell holds two columns of four dots, numbered by Braille convention.
@@ -47,18 +41,24 @@ pub(super) fn render(buf: &mut Buffer, area: Rect, window: TapeWindow, app: &App
     if area.is_empty() {
         return;
     }
+    let theme = &app.theme;
     for address in window.base..window.base + window.count {
         let x = area.x + window.center(address).unwrap();
+        let guide = if address == app.interpreter.current_ptr() {
+            glow::blend(theme.guide, theme.active, 0.35)
+        } else {
+            theme.guide
+        };
         for y in area.top()..area.bottom() {
-            buf[(x, y)].set_char('┊').set_fg(GUIDE);
+            buf[(x, y)].set_char('┊').set_fg(guide);
         }
     }
 
     let capacity = (usize::from(area.height) * 4).min(RECENT_LIMIT);
     let events: Vec<_> = app.recent().take(capacity).collect();
 
-    draw_paths(buf, area, window, &events, capacity);
-    draw_marks(buf, area, window, &events, capacity);
+    draw_paths(buf, area, window, &events, capacity, theme);
+    draw_marks(buf, area, window, &events, capacity, theme);
 }
 
 fn draw_paths(
@@ -67,6 +67,7 @@ fn draw_paths(
     window: TapeWindow,
     events: &[&StepEvent],
     capacity: usize,
+    theme: &ColorTheme,
 ) {
     let project = |addr| window.center(addr).map(|x| area.x + x);
     for (age, event) in events.iter().enumerate().rev() {
@@ -87,7 +88,7 @@ fn draw_paths(
         };
         let a = from.unwrap_or_else(|| clip(event.ptr_before));
         let b = to.unwrap_or_else(|| clip(event.ptr_after));
-        let color = shade(RAIL, age, capacity);
+        let color = shade(theme, theme.movement, age, capacity);
         for x in a.min(b)..=a.max(b) {
             dot(buf, x, y, row, x != a.max(b), color);
         }
@@ -100,6 +101,7 @@ fn draw_marks(
     window: TapeWindow,
     events: &[&StepEvent],
     capacity: usize,
+    theme: &ColorTheme,
 ) {
     let mut marks = Vec::new();
     let mut run = 0;
@@ -109,13 +111,15 @@ fn draw_marks(
             continue;
         };
         let y = area.bottom() - 1 - (age / 4) as u16;
-        let (priority, symbol, tint) = match event.change {
+        let tint = theme.change(event.change);
+        let color = shade(theme, tint, age, capacity);
+        let (priority, symbol) = match event.change {
             Change::Move => continue,
             Change::Write { before, after } => {
                 let delta = after.wrapping_sub(before);
-                let (sign, tint) = if delta == 1 { ('+', ADD) } else { ('-', SUB) };
+                let sign = if delta == 1 { '+' } else { '-' };
                 for col in x.saturating_sub(1).max(area.left())..=(x + 1).min(area.right() - 1) {
-                    dot(buf, col, y, 3 - age % 4, true, shade(tint, age, capacity));
+                    dot(buf, col, y, 3 - age % 4, true, color);
                 }
                 run += 1;
                 if age > 0
@@ -129,15 +133,13 @@ fn draw_marks(
                     sign.to_string()
                 };
                 run = 0;
-                (Layer::Write, label, tint)
+                (Layer::Write, label)
             }
             Change::Branch { taken: false, .. } => continue,
             Change::Branch { matching_pc, .. } => {
                 for col in (x + 1..area.right()).step_by(2) {
                     if matches!(buf[(col, y)].symbol(), " " | "┊" | "╴") {
-                        buf[(col, y)]
-                            .set_char('╴')
-                            .set_fg(shade(JUMP, age, capacity));
+                        buf[(col, y)].set_char('╴').set_fg(color);
                     }
                 }
                 (
@@ -148,16 +150,15 @@ fn draw_marks(
                         '↷'
                     }
                     .to_string(),
-                    JUMP,
                 )
             }
             Change::Input {
                 consumed: false, ..
-            } => (Layer::Io, "∅".into(), RAIL),
-            Change::Input { after, .. } => (Layer::Io, byte_mark(after).to_string(), RAIL),
-            Change::Output { byte } => (Layer::Io, byte_mark(byte).to_string(), OUT),
+            } => (Layer::Io, "∅".into()),
+            Change::Input { after, .. } => (Layer::Io, byte_mark(after).to_string()),
+            Change::Output { byte } => (Layer::Io, byte_mark(byte).to_string()),
         };
-        marks.push((priority, age, x, y, symbol, shade(tint, age, capacity)));
+        marks.push((priority, age, x, y, symbol, color));
     }
 
     // Place I/O first, then jumps and signs. Within each group the newest wins.

@@ -1,8 +1,6 @@
-use ratatui::{buffer::Buffer, layout::Rect};
+use ratatui::{buffer::Buffer, layout::Rect, style::Color};
 
-use super::MINT;
-
-pub(super) fn render(buf: &mut Buffer, area: Rect, bytes: &[u8]) -> Option<u16> {
+pub(super) fn render(buf: &mut Buffer, area: Rect, bytes: &[u8], color: Color) -> Option<u16> {
     if area.height < 4 {
         return None;
     }
@@ -26,7 +24,9 @@ pub(super) fn render(buf: &mut Buffer, area: Rect, bytes: &[u8]) -> Option<u16> 
                     _ => continue,
                 };
                 let x = area.x + 1 + i as u16 * 6 + col;
-                buf[(x, area.y + line as u16)].set_char(symbol).set_fg(MINT);
+                buf[(x, area.y + line as u16)]
+                    .set_char(symbol)
+                    .set_fg(color);
             }
         }
     }
@@ -117,7 +117,8 @@ mod tests {
     fn packs_seven_rows_and_keeps_only_the_suffix() {
         let area = Rect::new(3, 2, 12, 4);
         let mut buf = Buffer::empty(area);
-        render(&mut buf, area, b"discarded t");
+        let color = crate::theme::ColorTheme::default().output;
+        render(&mut buf, area, b"discarded t", color);
         let lines: Vec<String> = area
             .rows()
             .map(|row| {
@@ -135,6 +136,6 @@ mod tests {
                 "         ▀▀ "
             ]
         );
-        render(&mut buf, area, b"\xff\n");
+        render(&mut buf, area, b"\xff\n", color);
     }
 }

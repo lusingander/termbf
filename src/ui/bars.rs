@@ -1,6 +1,6 @@
 use ratatui::{buffer::Buffer, layout::Rect};
 
-use super::{App, MINT, PANEL, glow};
+use super::App;
 use crate::widget::memory::TapeWindow;
 
 // Round to eighths of a terminal row, reserving empty and full for the endpoints.
@@ -14,6 +14,7 @@ fn height(value: u8, rows: u16) -> u32 {
 }
 
 pub(super) fn render(buf: &mut Buffer, area: Rect, window: TapeWindow, app: &App) {
+    let theme = &app.theme;
     if area.is_empty() {
         return;
     }
@@ -22,15 +23,18 @@ pub(super) fn render(buf: &mut Buffer, area: Rect, window: TapeWindow, app: &App
     for addr in window.base..window.base + window.count {
         let center = window.center(addr).unwrap();
         let color = if addr == app.interpreter.current_ptr() {
-            glow::GOLD
+            theme.active
         } else {
-            MINT
+            theme.accent
         };
         let mut remaining = height(app.interpreter.memory()[addr], area.height);
         for y in (area.top()..area.bottom()).rev() {
             let symbol = blocks[remaining.min(8) as usize];
             for x in center - radius..=center + radius {
-                buf[(x, y)].set_char(symbol).set_fg(color).set_bg(PANEL);
+                buf[(x, y)]
+                    .set_char(symbol)
+                    .set_fg(color)
+                    .set_bg(theme.panel);
             }
             remaining = remaining.saturating_sub(8);
         }

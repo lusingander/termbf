@@ -452,7 +452,6 @@ fn manual_and_auto_errors_stop_at_the_same_instruction_until_reset() {
 
 #[test]
 fn follows_executed_instructions_and_prioritizes_the_error_on_long_lines() {
-    use ratatui::style::Color;
     let source = format!(
         "{}{}+>{}",
         "説明\n".repeat(80),
@@ -463,9 +462,9 @@ fn follows_executed_instructions_and_prioritizes_the_error_on_long_lines() {
         let mut app = test_app(&source);
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
         for (symbol, color) in [
-            ("+", Color::Yellow),
-            ("+", Color::Yellow),
-            (">", Color::Red),
+            ("+", app.theme.active),
+            ("+", app.theme.active),
+            (">", app.theme.error),
         ] {
             terminal.draw(|frame| ui::render(frame, &app)).unwrap();
             let cells = terminal.backend().buffer().content();
@@ -561,13 +560,13 @@ fn tiny_and_compact_layouts_fit_even_while_editing() {
 
 #[test]
 fn jump_marks_the_executed_bracket_and_underlines_its_destination() {
-    use ratatui::style::{Color, Modifier};
+    use ratatui::style::Modifier;
     let mut app = test_app("[+++]>");
     press(&mut app, KeyCode::Right);
     let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
     terminal.draw(|frame| ui::render(frame, &app)).unwrap();
     let buf = terminal.backend().buffer();
-    assert_eq!(buf[(4, 1)].bg, Color::Yellow);
+    assert_eq!(buf[(4, 1)].bg, app.theme.active);
     assert_eq!(buf[(9, 1)].symbol(), ">");
     assert!(buf[(9, 1)].modifier.contains(Modifier::UNDERLINED));
     assert!(screen(&app, 80, 24).contains("SKIP"));
@@ -610,9 +609,7 @@ fn trace_projects_recent_moves_above_the_resized_tape() {
         let buf = terminal.backend().buffer();
         let x = window.center(8).unwrap();
         let address = (0..height)
-            .find(|&y| {
-                buf[(x, y)].symbol() == "8" && buf[(x, y)].bg == ratatui::style::Color::Yellow
-            })
+            .find(|&y| buf[(x, y)].symbol() == "8" && buf[(x, y)].bg == app.theme.active)
             .unwrap();
         let bottom = address - if height >= 30 { 2 } else { 1 };
         assert_eq!(buf[(x, bottom)].symbol(), "⡀");
@@ -713,6 +710,42 @@ fn trace_prioritizes_recent_bytes_and_restores_the_previous_frame() {
 }
 
 #[test]
+fn trace_pulses_and_action_labels_share_the_instruction_color() {
+    let program = Program::parse("[]-+>,.".into()).unwrap();
+    let mut app = App::new(Interpreter::new(program, b"", 2, false).unwrap(), false);
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    // Use distinct colors even where the default theme shares a hue.
+    app.theme.add = app.theme.text;
+    app.theme.io = app.theme.secondary;
+    for (op, expected) in [
+        (b'[', app.theme.branch),
+        (b'-', app.theme.subtract),
+        (b'+', app.theme.add),
+        (b'>', app.theme.movement),
+        (b',', app.theme.io),
+        (b'.', app.theme.io),
+    ] {
+        app.advance(State::Paused);
+        terminal.draw(|f| ui::render(f, &app)).unwrap();
+        let buf = terminal.backend().buffer();
+        let x = app
+            .tape_window(80)
+            .center(app.interpreter.current_ptr())
+            .unwrap();
+        assert_eq!(app.theme.instruction(op), expected);
+        // I/O and branch marks can displace other marks sharing the same row.
+        assert!(
+            (x - 3..=x + 3).any(|col| buf[(col, 15)].fg == expected),
+            "Trace for {}",
+            char::from(op)
+        );
+        assert_eq!(buf[(x, 17)].bg, expected, "tape for {}", char::from(op));
+        assert_eq!(buf[(1, 18)].fg, app.theme.muted);
+        assert_eq!(buf[(78, 18)].fg, expected, "detail for {}", char::from(op));
+    }
+}
+
+#[test]
 fn trace_fades_by_instruction_age_and_distinguishes_wrapping_writes() {
     let mut app = test_app("-+-+-+-+");
     for _ in 0..8 {
@@ -723,13 +756,12 @@ fn trace_fades_by_instruction_age_and_distinguishes_wrapping_writes() {
     let buf = terminal.backend().buffer();
     assert_eq!(buf[(42, 12)].symbol(), "+");
     assert_eq!(buf[(38, 12)].symbol(), "-");
-    assert_eq!(buf[(40, 12)].fg, ratatui::style::Color::Rgb(80, 230, 195));
+    assert_eq!(buf[(40, 12)].fg, app.theme.add);
     assert_ne!(buf[(40, 11)].fg, buf[(40, 12)].fg);
 }
 
 #[test]
 fn output_lights_the_origin_then_sweeps_the_latest_glyph() {
-    use ratatui::style::Color;
     let program = Program::parse(std::fs::read_to_string("bf/termbf.bf").unwrap()).unwrap();
     let vm = Interpreter::new(program, b"", DEFAULT_CELLS, false).unwrap();
     let mut app = App::new(vm, false);
@@ -741,28 +773,26 @@ fn output_lights_the_origin_then_sweeps_the_latest_glyph() {
         terminal.draw(|frame| ui::render(frame, app)).unwrap();
         terminal.backend().buffer().clone()
     };
-    let gold = Color::Rgb(255, 220, 113);
-    let mint = Color::Rgb(81, 224, 197);
     assert_eq!(frame(&app)[(2, 17)].symbol(), " ");
     app.advance(State::Paused);
     let lit = frame(&app);
     let x = app.tape_window(80).center(6).unwrap();
     assert_eq!(lit[(x, 12)].symbol(), "t");
-    assert_eq!(lit[(x, 14)].bg, Color::Rgb(255, 250, 205));
+    assert_eq!(lit[(x, 14)].bg, app.theme.io);
     assert_eq!(lit[(2, 17)].symbol(), "█");
-    assert_eq!(lit[(2, 17)].fg, gold);
+    assert_eq!(lit[(2, 17)].fg, app.theme.io);
     assert_ne!(lit[(2, 17)].fg, lit[(2, 17)].bg);
     assert_eq!(lit[(1, 21)].symbol(), "t");
-    assert_eq!(lit[(1, 21)].fg, gold);
+    assert_eq!(lit[(1, 21)].fg, app.theme.io);
     app.motion.elapse(Duration::from_millis(230));
     let sweep = frame(&app);
-    assert_eq!(sweep[(2, 17)].fg, mint);
-    assert_eq!(sweep[(4, 18)].fg, gold);
+    assert_eq!(sweep[(2, 17)].fg, app.theme.output);
+    assert_eq!(sweep[(4, 18)].fg, app.theme.io);
     assert_ne!(sweep[(4, 18)].fg, sweep[(4, 18)].bg);
     app.motion.elapse(Duration::from_millis(90));
     let settled = frame(&app);
-    assert_eq!(settled[(4, 18)].fg, mint);
-    assert_eq!(settled[(1, 21)].fg, mint);
+    assert_eq!(settled[(4, 18)].fg, app.theme.output);
+    assert_eq!(settled[(1, 21)].fg, app.theme.output);
     assert_eq!(app.interpreter.total_step_count(), 715);
     for _ in 715..741 {
         app.advance(State::Paused);
@@ -781,10 +811,7 @@ fn echo_transfers_leave_input_position_and_eof_intact() {
     app.advance(State::Paused);
     let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
     terminal.draw(|frame| ui::render(frame, &app)).unwrap();
-    assert_eq!(
-        terminal.backend().buffer()[(7, 19)].fg,
-        ratatui::style::Color::Rgb(255, 220, 113)
-    );
+    assert_eq!(terminal.backend().buffer()[(7, 19)].fg, app.theme.io);
     assert_eq!(app.interpreter.input_pos(), 1);
     for _ in 1..13 {
         app.motion.elapse(Duration::from_millis(62));
@@ -816,14 +843,11 @@ fn pointer_trail_moves_without_changing_the_committed_address() {
         let window = app.tape_window(80);
         let x = window.center(from).unwrap();
         terminal.draw(|f| ui::render(f, &app)).unwrap();
-        assert_eq!(
-            terminal.backend().buffer()[(x, 12)].bg,
-            ratatui::style::Color::Rgb(86, 186, 202)
-        );
+        assert_eq!(terminal.backend().buffer()[(x, 12)].bg, app.theme.movement);
         app.motion.elapse(Duration::from_millis(60));
         terminal.draw(|f| ui::render(f, &app)).unwrap();
         let buf = terminal.backend().buffer();
-        assert_eq!(buf[(x, 12)].bg, ratatui::style::Color::Rgb(13, 19, 27));
+        assert_eq!(buf[(x, 12)].bg, app.theme.background);
         assert_eq!(app.interpreter.current_ptr(), to);
         assert_eq!(
             buf[(window.center(to).unwrap(), 13)].symbol(),
@@ -840,7 +864,7 @@ fn a_taken_branch_sweeps_the_scope_without_moving_the_source_cursor() {
     let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
     terminal.draw(|f| ui::render(f, &app)).unwrap();
     let buf = terminal.backend().buffer();
-    assert_eq!(buf[(4, 1)].bg, ratatui::style::Color::Yellow);
+    assert_eq!(buf[(4, 1)].bg, app.theme.active);
     assert_ne!(buf[(5, 1)].bg, buf[(6, 1)].bg);
     assert_eq!(buf[(5, 1)].bg, buf[(7, 1)].bg);
     assert_eq!(app.interpreter.total_step_count(), 1);
@@ -890,8 +914,8 @@ fn error_cell_stays_marked_after_fading_or_disabling_motion() {
         let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
         terminal.draw(|frame| ui::render(frame, &app)).unwrap();
         let buf = terminal.backend().buffer();
-        assert_eq!(buf[(40, 14)].bg, ratatui::style::Color::Rgb(255, 102, 122));
-        assert_eq!(buf[(4, 1)].bg, ratatui::style::Color::Red);
+        assert_eq!(buf[(40, 14)].bg, app.theme.error);
+        assert_eq!(buf[(4, 1)].bg, app.theme.error);
     }
 }
 
@@ -912,7 +936,7 @@ fn completion_sweeps_once_and_restores_the_output_color() {
     let cell = &terminal.backend().buffer()[(1, 21)];
     assert_eq!(cell.symbol(), "A");
     assert_ne!(cell.fg, highlight);
-    assert_eq!(cell.fg, ratatui::style::Color::Rgb(81, 224, 197));
+    assert_eq!(cell.fg, app.theme.output);
     assert!(!app.motion.active());
 }
 
@@ -1062,7 +1086,7 @@ fn all_views_agree_at_step_579_across_terminal_sizes() {
             terminal.draw(|f| ui::render(f, &app)).unwrap();
             let buf = terminal.backend().buffer();
             let tape = (0..height)
-                .find(|&y| buf[(x, y)].bg == ratatui::style::Color::Yellow)
+                .find(|&y| buf[(x, y)].bg == app.theme.active)
                 .unwrap();
             let column: String = (top..top + expected.chars().count() as u16)
                 .map(|y| buf[(x, y)].symbol())
@@ -1091,7 +1115,7 @@ fn all_views_agree_at_step_579_across_terminal_sizes() {
             terminal.draw(|f| ui::render(f, &app)).unwrap();
             let buf = terminal.backend().buffer();
             let tape = (0..height)
-                .find(|&y| buf[(x, y)].bg == ratatui::style::Color::Yellow)
+                .find(|&y| buf[(x, y)].bg == app.theme.active)
                 .unwrap();
             assert_eq!(buf[(x - 1, tape + 1)].symbol(), "2");
             assert_eq!(buf[(x, tape + 1)].symbol(), "7");

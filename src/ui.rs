@@ -26,14 +26,10 @@ use unicode_width::UnicodeWidthStr;
 use crate::{
     app::{App, Scene, State, View},
     interpreter::Change,
+    theme::ColorTheme,
     widget::memory::{Memory, ascii},
 };
 use source::source_text;
-
-const BACKGROUND: Color = Color::Rgb(13, 19, 27);
-const PANEL: Color = Color::Rgb(21, 34, 46);
-const MINT: Color = Color::Rgb(81, 224, 197);
-const MUTED: Color = Color::Rgb(146, 168, 189);
 
 pub fn too_small(size: Size) -> bool {
     size.width < 24 || size.height < 8
@@ -118,19 +114,19 @@ pub fn render(f: &mut Frame, app: &App) {
         files::render(f, app);
     }
     if app.monochrome {
-        monochrome(f.buffer_mut());
+        monochrome(f.buffer_mut(), &app.theme);
     }
 }
 
 // Strip colors before the backend diffs the frame. Otherwise an empty SGR
 // color change under NO_COLOR also resets bold, underline and reverse video.
-fn monochrome(buf: &mut ratatui::buffer::Buffer) {
+fn monochrome(buf: &mut ratatui::buffer::Buffer, theme: &ColorTheme) {
     for cell in &mut buf.content {
-        // The active instruction and tape column use black ink even during pulses.
-        if cell.fg == Color::Black || matches!(cell.bg, Color::Blue | Color::Red) {
+        // The active instruction and tape column use contrasting ink even during pulses.
+        if cell.fg == theme.ink || cell.bg == theme.selection || cell.bg == theme.error {
             cell.modifier.insert(Modifier::REVERSED);
         }
-        if cell.bg == Color::Red {
+        if cell.bg == theme.error {
             cell.modifier.insert(Modifier::UNDERLINED);
         }
         cell.set_fg(Color::Reset).set_bg(Color::Reset);
@@ -138,6 +134,7 @@ fn monochrome(buf: &mut ratatui::buffer::Buffer) {
 }
 
 fn render_content(f: &mut Frame, app: &App) {
+    let theme = &app.theme;
     let area = f.area();
     if too_small(area.as_size()) {
         f.render_widget(
@@ -151,10 +148,10 @@ fn render_content(f: &mut Frame, app: &App) {
         return;
     }
     f.buffer_mut()
-        .set_style(area, Style::new().bg(BACKGROUND).fg(Color::White));
+        .set_style(area, Style::new().bg(theme.background).fg(theme.text));
     if let Some(selected) = app.startup {
         if app.dialog.is_none() {
-            files::startup(f, selected);
+            files::startup(f, selected, theme);
         }
         return;
     }
@@ -171,6 +168,7 @@ fn render_content(f: &mut Frame, app: &App) {
     f.render_widget(Paragraph::new(source_text(app, parts.source)), parts.source);
     let vm = &app.interpreter;
     let memory = Memory {
+        theme,
         window: app.tape_window(area.width),
         bytes: vm.memory(),
         format: app.value_format,
@@ -178,25 +176,41 @@ fn render_content(f: &mut Frame, app: &App) {
     };
     match app.view {
         View::Trace => {
-            band(f, parts.trace_title, "TRACE", "+ add  - sub  ↶ loop  . out");
+            band(
+                f,
+                theme,
+                parts.trace_title,
+                "TRACE",
+                Line::from(vec![
+                    "+".fg(theme.add),
+                    " add  ".into(),
+                    "-".fg(theme.subtract),
+                    " sub  ".into(),
+                    "↶".fg(theme.branch),
+                    " loop  ".into(),
+                    ".".fg(theme.io),
+                    " out".into(),
+                ]),
+            );
             trace::render(f.buffer_mut(), parts.trace, memory.window, app);
         }
         View::Bits => {
-            band(f, parts.trace_title, "BITS", "MSB ↑  ↓ LSB");
+            band(f, theme, parts.trace_title, "BITS", "MSB ↑  ↓ LSB");
             bits::render(f.buffer_mut(), parts.trace, memory.window, app);
         }
         View::Tape => {
             band(
                 f,
+                theme,
                 parts.trace_title,
                 "TAPE",
-                &format!("Cells per row  {}", memory.window.count),
+                format!("Cells per row  {}", memory.window.count),
             );
             memory.render_neighbors(f.buffer_mut(), parts.trace, &mut parts.tape);
         }
         View::Heatmap => heatmap::render(f, &parts, app),
         View::Bars => {
-            band(f, parts.trace_title, "BARS", "0 - 255");
+            band(f, theme, parts.trace_title, "BARS", "0 - 255");
             bars::render(f.buffer_mut(), parts.trace, memory.window, app);
         }
     }
@@ -225,8 +239,8 @@ fn render_content(f: &mut Frame, app: &App) {
     {
         count = format!("{format}  {count}");
     }
-    band(f, parts.output_title, &title, &count);
-    let glyph = banner::render(f.buffer_mut(), parts.banner, vm.output());
+    band(f, theme, parts.output_title, &title, count);
+    let glyph = banner::render(f.buffer_mut(), parts.banner, vm.output(), theme.output);
     let mut tail = None;
     for (row, text) in parts
         .output
@@ -241,10 +255,13 @@ fn render_content(f: &mut Frame, app: &App) {
                 .map_or(0, |g| g.width() as u16);
             tail = (end > 1 && width > 0).then(|| (end.saturating_sub(width), row.y));
         }
-        f.render_widget(Line::from(text).fg(MINT), row);
+        f.render_widget(Line::from(text).fg(theme.output), row);
     }
     if vm.output().is_empty() && !app.focus {
-        f.render_widget(Line::from(" Waiting for output…").fg(MUTED), parts.output);
+        f.render_widget(
+            Line::from(" Waiting for output…").fg(theme.muted),
+            parts.output,
+        );
     }
     glow::transfers(f.buffer_mut(), &parts, app, glyph, tail);
     glow::transition(f.buffer_mut(), &parts, app);
@@ -263,18 +280,23 @@ fn render_content(f: &mut Frame, app: &App) {
     }
 }
 
-fn band(f: &mut Frame, area: Rect, label: &str, value: &str) {
+fn band<'a>(
+    f: &mut Frame,
+    theme: &ColorTheme,
+    area: Rect,
+    label: &str,
+    value: impl Into<Line<'a>>,
+) {
     if area.height == 0 {
         return;
     }
     f.render_widget(
-        Line::from(format!(" {label}")).style(Style::new().fg(MUTED).bg(PANEL).bold()),
+        Line::from(format!(" {label}")).style(Style::new().fg(theme.muted).bg(theme.panel).bold()),
         area,
     );
-    f.render_widget(
-        Line::from(format!("{value} ")).right_aligned().fg(MUTED),
-        area,
-    );
+    let mut value = value.into();
+    value.push_span(" ");
+    f.render_widget(value.right_aligned(), area);
 }
 
 fn status(state: State) -> &'static str {
@@ -318,6 +340,7 @@ fn render_detail(f: &mut Frame, area: Rect, app: &App) {
     if area.height == 0 {
         return;
     }
+    let theme = &app.theme;
     let ptr = app.interpreter.current_ptr();
     let value = app.interpreter.memory()[ptr];
     let detail = format!(
@@ -325,7 +348,7 @@ fn render_detail(f: &mut Frame, area: Rect, app: &App) {
         app.value_format.name(),
         ascii(value)
     );
-    f.render_widget(Line::from(detail.clone()).fg(MUTED), area);
+    f.render_widget(detail.as_str().fg(theme.muted), area);
     if let Some(event) = app.recent().next() {
         let action = match event.change {
             Change::Move => format!("@{:02} → @{ptr:02}", event.ptr_before),
@@ -345,10 +368,8 @@ fn render_detail(f: &mut Frame, area: Rect, app: &App) {
         };
         if detail.width() + action.width() + 2 <= usize::from(area.width) {
             f.render_widget(
-                Line::from(format!("{action} "))
-                    .right_aligned()
-                    .yellow()
-                    .bold(),
+                Line::from(format!("{action} ").fg(theme.change(event.change)).bold())
+                    .right_aligned(),
                 area,
             );
         }
@@ -356,29 +377,33 @@ fn render_detail(f: &mut Frame, area: Rect, app: &App) {
 }
 
 fn render_input(f: &mut Frame, area: Rect, app: &App) {
+    let theme = &app.theme;
     let label = " INPUT ";
-    let mut spans = vec![Span::styled(label, MINT)];
+    let mut spans = vec![Span::styled(label, theme.muted)];
     let width = usize::from(area.width) - label.width() - 1;
     let unread = app.interpreter.unread_input();
     let consumed = app.interpreter.input_pos();
     let prefix = format!("{consumed} read  ");
     let room = width.saturating_sub(prefix.width());
-    spans.push(Span::styled(prefix, MUTED));
+    spans.push(Span::styled(prefix, theme.muted));
     if let Some(byte) = unread.first() {
-        spans.push(Span::styled(format!("{byte:02X} "), Color::Yellow));
+        spans.push(Span::styled(format!("{byte:02X} "), theme.io));
         spans.push(Span::raw(output::input_preview(
             unread,
             room.saturating_sub(3),
         )));
     } else {
-        spans.push(Span::styled("EOF → 00", Color::Yellow));
+        spans.push(Span::styled("EOF → 00", theme.io));
     }
     f.render_widget(Line::from(spans), area);
 }
 
 fn hints(app: &App, output: Rect) -> Line<'static> {
+    let theme = &app.theme;
     if let Some(reason) = app.rewind_notice {
-        return Line::from(format!(" {reason}")).bg(PANEL).fg(MINT);
+        return Line::from(format!(" {reason}"))
+            .bg(theme.panel)
+            .fg(theme.accent);
     }
     // Keep display order independent of which hints survive on narrow screens.
     let mut actions = Vec::new();
@@ -414,7 +439,7 @@ fn hints(app: &App, output: Rect) -> Line<'static> {
         actions.push(("PgUp/Dn", "Scroll", 5));
     }
     actions.push(("q", "Quit", 0));
-    keys::playback_bar(output.width, actions)
+    keys::playback_bar(theme, output.width, actions)
 }
 
 #[cfg(test)]
@@ -486,8 +511,8 @@ mod tests {
             .unwrap();
         let buffer = terminal.backend().buffer();
         assert_eq!(buffer[(6, 1)].symbol(), "+");
-        assert_eq!(buffer[(6, 1)].bg, Color::Yellow);
+        assert_eq!(buffer[(6, 1)].bg, app.theme.active);
         assert_eq!(buffer[(7, 1)].symbol(), "後");
-        assert_eq!(buffer[(7, 1)].fg, Color::DarkGray);
+        assert_eq!(buffer[(7, 1)].fg, app.theme.comment);
     }
 }

@@ -2,7 +2,7 @@ use ratatui::{Frame, layout::Rect, style::Stylize, text::Line};
 
 use unicode_width::UnicodeWidthStr;
 
-use super::{App, MINT, PANEL, State, View, keys};
+use super::{App, State, View, keys};
 
 pub(super) fn playback_label(app: &App) -> &'static str {
     match app.state {
@@ -62,6 +62,7 @@ pub(crate) fn max_scroll(app: &App, height: u16) -> usize {
 }
 
 pub(super) fn render(f: &mut Frame, app: &App, offset: usize) {
+    let theme = &app.theme;
     let area = f.area();
     let width = area.width.min(40);
     let rows = shortcuts(app);
@@ -72,8 +73,8 @@ pub(super) fn render(f: &mut Frame, app: &App, offset: usize) {
     let offset = offset.min(max_scroll(app, height));
     f.render_widget(
         Line::from(format!(" HELP   {}", super::status(app.state)))
-            .fg(MINT)
-            .bg(PANEL)
+            .fg(theme.accent)
+            .bg(theme.panel)
             .bold(),
         row(0),
     );
@@ -90,9 +91,9 @@ pub(super) fn render(f: &mut Frame, app: &App, offset: usize) {
         .enumerate()
     {
         let y = y + i as u16 + 1;
-        f.render_widget(keys::key(key), Rect::new(x + 1, y, action_x - 2, 1));
+        f.render_widget(keys::key(theme, key), Rect::new(x + 1, y, action_x - 2, 1));
         f.render_widget(
-            action.white(),
+            action.fg(theme.text),
             Rect::new(x + action_x, y, width - action_x - 1, 1),
         );
     }
@@ -102,7 +103,7 @@ pub(super) fn render(f: &mut Frame, app: &App, offset: usize) {
         &[]
     };
     f.render_widget(
-        keys::bar(width, scroll, &[("Esc", "Close")]),
+        keys::bar(theme, width, scroll, &[("Esc", "Close")]),
         row(height - 1),
     );
 }
