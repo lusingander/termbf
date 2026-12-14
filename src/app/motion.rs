@@ -60,9 +60,9 @@ impl Motion {
         !self.disabled
     }
 
-    pub fn toggle(&mut self) {
+    pub fn set_enabled(&mut self, enabled: bool) {
         self.clear();
-        self.disabled = !self.disabled;
+        self.disabled = !enabled;
     }
 
     pub fn active(&self) -> bool {

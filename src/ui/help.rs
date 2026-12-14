@@ -4,7 +4,7 @@ use unicode_width::UnicodeWidthStr;
 
 use super::{App, MINT, PANEL, State, View, keys};
 
-fn shortcuts(app: &App) -> [(&'static str, &'static str); 17] {
+fn shortcuts(app: &App) -> [(&'static str, &'static str); 16] {
     let play = match app.state {
         State::Done if app.interpreter.total_step_count() == 0 => "Empty program",
         State::Done => "Replay",
@@ -32,14 +32,6 @@ fn shortcuts(app: &App) -> [(&'static str, &'static str); 17] {
                 "Exit focus"
             } else {
                 "Focus mode"
-            },
-        ),
-        (
-            "a",
-            if app.motion.enabled() {
-                "Disable FX"
-            } else {
-                "Enable FX"
             },
         ),
         ("PgUp/Dn", "Scroll output"),

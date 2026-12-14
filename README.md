@@ -33,7 +33,6 @@ Options:
   -s, --source <FILE>  Open a source file instead of the start menu
       --cells <CELLS>  Number of tape cells (1..=16777216) [default: 30000]
       --strict         Stop on cell overflow or underflow instead of wrapping
-      --no-motion      Start with animations disabled
   -h, --help           Print help
   -V, --version        Print version
 
@@ -46,8 +45,6 @@ Run `termbf` in a terminal to choose a program with Up, Down, and Enter. Press `
 ## Playback
 
 Press Space to play, pause, or replay a finished program. Right and Left pause playback and step forward or back one instruction. Left can undo up to 10,000 successful instructions, including after completion or a runtime error. Up and Down select 4, 16 (default), 48, or 160 instructions per second. Press `r` to reset, Esc to pause, and `q` or Ctrl+C to quit.
-
-Press `a` to toggle animations, or start with `--no-motion`. The trace and output remain visible with animations off. Reset preserves this setting.
 
 The highlighted instruction is the first command before playback, the last executed command during playback, or the failing command on error. The tape shows decimal addresses. Press `v` to cycle values through hexadecimal, decimal, and ASCII. ASCII shows a space as `SP` and nonprinting bytes as `.`. The detail row keeps the hexadecimal value and the last operation visible.
 

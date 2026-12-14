@@ -40,8 +40,8 @@ struct Args {
     #[arg(long)]
     strict: bool,
 
-    /// Start with animations disabled
-    #[arg(long)]
+    /// Disable animations for screenshot capture
+    #[arg(long, hide = true)]
     no_motion: bool,
 
     /// show debug info
@@ -76,7 +76,7 @@ fn main() -> std::io::Result<()> {
         ));
     }
     if args.no_motion {
-        app.motion.toggle();
+        app.motion.set_enabled(false);
     }
     let mut terminal = ratatui::try_init()?;
     let ret =

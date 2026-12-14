@@ -387,7 +387,6 @@ impl App {
             key_code!(KeyCode::Right) => self.step_forward(),
             key_code_char!('m') => self.view = self.view.next(),
             key_code_char!('v') => self.value_format = self.value_format.next(),
-            key_code_char!('a') => self.motion.toggle(),
             key_code_char!('r') => self.reset_playback(),
             key_code_char!('e') | key_code_char!('i') => {
                 self.pause();

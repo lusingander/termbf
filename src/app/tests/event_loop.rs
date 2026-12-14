@@ -198,20 +198,22 @@ fn a_final_step_redraws_until_the_glow_fades_then_waits_for_input() {
 #[test]
 fn disabling_motion_cancels_deadlines_and_preserves_steps() {
     let mut app = test_app("++.");
+    press(&mut app, KeyCode::Right);
+    press(&mut app, KeyCode::Char('a'));
+    assert!(app.motion.enabled() && app.motion.active());
+    app.motion.set_enabled(false);
+    assert!(!app.motion.active());
     let (waits, _) = script(
         &mut app,
         [
-            (0, key(KeyCode::Right)),
-            (1, key(KeyCode::Char('a'))),
             (0, key(KeyCode::Right)),
             (0, key(KeyCode::Right)),
             (0, key(KeyCode::Char('q'))),
         ],
     );
-    assert!(waits[1].is_some());
-    assert_eq!(waits[2..], [None; 3]);
+    assert_eq!(waits, [None; 3]);
     assert_eq!(app.interpreter.output(), &[2]);
-    assert!(screen(&app, 120, 40).contains("FX:off"));
+    assert!(!screen(&app, 120, 40).contains("FX"));
     app.reset();
     assert!(!app.motion.enabled());
     press(&mut app, KeyCode::Char('i'));
@@ -261,7 +263,7 @@ fn replay_has_the_same_result_at_every_rate_with_or_without_motion() {
                     .unwrap();
                 let mut app = App::new(vm, false);
                 if !enabled {
-                    app.motion.toggle();
+                    app.motion.set_enabled(false);
                 }
                 if rate == 4 {
                     app.speed.slower();

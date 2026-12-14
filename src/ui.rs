@@ -430,19 +430,7 @@ fn hints(app: &App, output: Rect) -> Line<'static> {
     if app.state != State::Done || has_steps {
         actions.push(("e", "Edit"));
     }
-    actions.extend([
-        ("i", "Input"),
-        (
-            "a",
-            if app.motion.enabled() {
-                "FX:on"
-            } else {
-                "FX:off"
-            },
-        ),
-        ("f", "Focus"),
-        ("v", "Value"),
-    ]);
+    actions.extend([("i", "Input"), ("f", "Focus"), ("v", "Value")]);
     if app.output.can_scroll(output.height) {
         actions.push(("PgUp/Dn", "Scroll"));
     }

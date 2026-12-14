@@ -95,12 +95,12 @@ fn playback_shortcuts_follow_width_and_state() {
         (
             100,
             24,
-            "Space Play ← Back → Step ↑↓ Speed r Reset m View e Edit i Input a FX:on ? Help q Quit",
+            "Space Play ← Back → Step ↑↓ Speed r Reset m View e Edit i Input f Focus ? Help q Quit",
         ),
         (
             120,
             40,
-            "Space Play ← Back → Step ↑↓ Speed r Reset m View e Edit i Input a FX:on f Focus v Value ? Help q Quit",
+            "Space Play ← Back → Step ↑↓ Speed r Reset m View e Edit i Input f Focus v Value ? Help q Quit",
         ),
     ] {
         assert_eq!(
@@ -884,7 +884,7 @@ fn error_cell_stays_marked_after_fading_or_disabling_motion() {
     for enabled in [true, false] {
         let mut app = test_app(">");
         if !enabled {
-            app.motion.toggle();
+            app.motion.set_enabled(false);
         }
         press(&mut app, KeyCode::Right);
         assert!(matches!(app.state, State::Error(_)));
@@ -965,11 +965,11 @@ fn reverse_output_respects_motion_settings_resize_and_immediate_replay() {
         press(&mut app, KeyCode::Right);
         assert!(matches!(app.motion.scene(), Some((Scene::Finish, _))));
         assert_eq!(app.interpreter.output(), b"A");
-        press(&mut app, KeyCode::Char('a'));
+        app.motion.set_enabled(false);
         press(&mut app, KeyCode::Left);
         assert!(!app.motion.active());
         assert!(app.interpreter.output().is_empty());
-        press(&mut app, KeyCode::Char('a'));
+        app.motion.set_enabled(true);
         assert_eq!(screen(&app, size.width, size.height), before);
     }
 }
@@ -1180,7 +1180,7 @@ fn additional_views_follow_the_last_cell_and_undo_in_focus_mode() {
         press(&mut app, KeyCode::Right);
     }
     press(&mut app, KeyCode::Char('f'));
-    press(&mut app, KeyCode::Char('a'));
+    app.motion.set_enabled(false);
     for view in [View::Tape, View::Heatmap, View::Bars] {
         app.view = view;
         for (width, height) in [(24, 8), (36, 15), (80, 24), (120, 40)] {
