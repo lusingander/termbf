@@ -368,3 +368,38 @@ fn view_changes_preserve_playback_deadlines_and_survive_reset() {
         assert_eq!(app.value_format, ValueFormat::Decimal);
     }
 }
+
+#[test]
+fn paste_is_a_single_edit_and_cannot_answer_the_menu_or_run_commands() {
+    let mut app = test_app(",.");
+    let paste = || Some(Event::Paste("q ?mi\r\nあ\re\u{301}".into()));
+    script(
+        &mut app,
+        [
+            (0, paste()),
+            (0, key(KeyCode::Char('i'))),
+            (0, paste()),
+            (
+                0,
+                Some(Event::Key(KeyEvent::new(
+                    KeyCode::Char('z'),
+                    KeyModifiers::CONTROL,
+                ))),
+            ),
+            (
+                0,
+                Some(Event::Key(KeyEvent::new(
+                    KeyCode::Char('y'),
+                    KeyModifiers::CONTROL,
+                ))),
+            ),
+            (0, key(KeyCode::Esc)),
+            (0, Some(Event::Paste("d".into()))),
+            (0, key(KeyCode::Char('a'))),
+            (0, key(KeyCode::Char('q'))),
+        ],
+    );
+    assert_eq!(app.interpreter.input(), "q ?mi\nあ\ne\u{301}".as_bytes());
+    assert_eq!(app.state, State::Ready);
+    assert_eq!(app.view, View::Trace);
+}

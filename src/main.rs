@@ -8,6 +8,10 @@ mod widget;
 use std::{fs::File, io::Read};
 
 use clap::Parser;
+use ratatui::crossterm::{
+    event::{DisableBracketedPaste, EnableBracketedPaste},
+    execute,
+};
 
 use crate::{
     app::App,
@@ -75,8 +79,10 @@ fn main() -> std::io::Result<()> {
         .filter(|c| !c.is_control())
         .collect();
     let mut terminal = ratatui::init();
-    let ret = app.start(&mut terminal);
+    let ret =
+        execute!(std::io::stdout(), EnableBracketedPaste).and_then(|()| app.start(&mut terminal));
+    let cleanup = execute!(std::io::stdout(), DisableBracketedPaste);
 
     ratatui::restore();
-    ret
+    ret.and(cleanup)
 }
