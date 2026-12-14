@@ -239,8 +239,14 @@ fn render_content(f: &mut Frame, app: &App) {
     {
         count = format!("{format}  {count}");
     }
+    let gap = title.width() as u16 + 2..area.width.saturating_sub(count.len() as u16 + 2);
     band(f, theme, parts.output_title, &title, count);
-    let glyph = banner::render(f.buffer_mut(), parts.banner, vm.output(), theme.output);
+    let assembly = app
+        .motion
+        .iter()
+        .find(|p| !app.monochrome && matches!(p.event.change, Change::Output { .. }))
+        .map_or(1., |p| p.output_phases().1);
+    let glyph = banner::render(f.buffer_mut(), parts.banner, vm.output(), theme, assembly);
     let mut tail = None;
     for (row, text) in parts
         .output
@@ -263,7 +269,7 @@ fn render_content(f: &mut Frame, app: &App) {
             parts.output,
         );
     }
-    glow::transfers(f.buffer_mut(), &parts, app, glyph, tail);
+    glow::transfers(f.buffer_mut(), &parts, app, glyph, tail, gap);
     glow::transition(f.buffer_mut(), &parts, app);
     if parts.debug.height > 0 {
         f.render_widget(

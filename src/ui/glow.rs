@@ -68,7 +68,12 @@ pub(super) fn tape(buf: &mut Buffer, parts: &Layout, app: &App) {
         let t = pulse.progress();
         let active = event.ptr_after == app.interpreter.current_ptr();
         let base = if active { theme.active } else { theme.panel };
-        let color = theme.change(event.change);
+        let mut color = theme.change(event.change);
+        let mut fade = 1. - t;
+        if matches!(event.change, Change::Output { .. }) {
+            color = blend(theme.flash, theme.io, (t * 5.).min(1.));
+            fade = (fade / 0.8).min(1.);
+        }
         if let Change::Write { before, after } = event.change
             && before.wrapping_sub(1) == after
         {
@@ -85,8 +90,16 @@ pub(super) fn tape(buf: &mut Buffer, parts: &Layout, app: &App) {
                 }
             }
         }
-        let strength = if active { 1. - t } else { 0.35 * (1. - t) };
+        let strength = if active { fade } else { 0.35 * fade };
         highlight_cell(buf, parts, app, x, blend(base, color, strength));
+    }
+}
+
+fn marker(byte: u8) -> char {
+    if byte.is_ascii_graphic() {
+        char::from(byte)
+    } else {
+        '·'
     }
 }
 
@@ -96,6 +109,7 @@ pub(super) fn transfers(
     app: &App,
     glyph: Option<u16>,
     tail: Option<(u16, u16)>,
+    gap: std::ops::Range<u16>,
 ) {
     let theme = &app.theme;
     let window = app.tape_window(parts.tape.width);
@@ -112,16 +126,7 @@ pub(super) fn transfers(
                 (parts.input.y, 7, 1. - t)
             }
             Change::Output { .. } => {
-                let ms = pulse.age.as_secs_f32() * 1000.;
-                let sweep = ((ms - 140.) / 180.).clamp(0., 1.);
-                if let Some(x) = glyph {
-                    for col in 0..5 {
-                        let fade = (sweep * 5. - col as f32).clamp(0., 1.);
-                        for y in parts.banner.top()..parts.banner.bottom() {
-                            buf[(x + col, y)].set_fg(blend(theme.io, theme.output, fade));
-                        }
-                    }
-                }
+                let (travel, sweep) = pulse.output_phases();
                 if let Some(pos) = tail {
                     buf[pos].set_fg(blend(theme.io, theme.output, sweep));
                 }
@@ -129,7 +134,7 @@ pub(super) fn transfers(
                     .map(|x| x + 2)
                     .or_else(|| tail.map(|p| p.0))
                     .unwrap_or(1);
-                (parts.output_title.y, target, ms / 140.)
+                (parts.output_title.y, target, travel)
             }
             _ => continue,
         };
@@ -143,6 +148,14 @@ pub(super) fn transfers(
         let (start, end) = (parts.tape.bottom() - 1, row);
         let head_y = start as f32 + (end - start) as f32 * (travel * 3.).min(1.);
         let head_x = x as f32 + (target as f32 - x as f32) * ((travel * 3. - 1.) / 2.).max(0.);
+        let col = head_x.round() as u16;
+        if let Change::Output { byte } = event.change
+            && head_y == end as f32
+            && gap.contains(&col)
+            && !app.monochrome
+        {
+            buf[(col, end)].set_char(marker(byte)).set_fg(theme.flash);
+        }
         for y in start + 1..=end {
             let center = if y == end { head_x } else { x as f32 };
             for col in (center as u16).saturating_sub(2)
@@ -223,13 +236,8 @@ pub(super) fn transition(buf: &mut Buffer, parts: &Layout, app: &App) {
             let bottom = parts.tape.bottom() - 1;
             let head = row as f32 - (row - bottom) as f32 * rise;
             if rise == 0. && buf[(col, row)].symbol() == " " {
-                let ch = if byte.is_ascii_graphic() {
-                    char::from(*byte)
-                } else {
-                    '·'
-                };
                 buf[(col, row)]
-                    .set_char(ch)
+                    .set_char(marker(*byte))
                     .set_fg(blend(theme.io, theme.panel, t));
             }
             for y in bottom..=row {

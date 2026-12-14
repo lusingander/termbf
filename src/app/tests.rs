@@ -886,6 +886,10 @@ fn trace_pulses_and_action_labels_share_the_instruction_color() {
         (b'.', app.theme.io),
     ] {
         app.advance(State::Paused);
+        if op == b'.' {
+            // The initial white flash resolves to the I/O color.
+            app.motion.elapse(Duration::from_millis(64));
+        }
         terminal.draw(|f| ui::render(f, &app)).unwrap();
         let buf = terminal.backend().buffer();
         let x = app
@@ -921,7 +925,7 @@ fn trace_fades_by_instruction_age_and_distinguishes_wrapping_writes() {
 }
 
 #[test]
-fn output_lights_the_origin_then_sweeps_the_latest_glyph() {
+fn output_flashes_then_carries_the_byte_and_builds_the_latest_glyph() {
     let program = Program::parse(std::fs::read_to_string("bf/termbf.bf").unwrap()).unwrap();
     let vm = Interpreter::new(program, b"", DEFAULT_CELLS, false).unwrap();
     let mut app = App::new(vm, false);
@@ -938,25 +942,40 @@ fn output_lights_the_origin_then_sweeps_the_latest_glyph() {
     let lit = frame(&app);
     let x = app.tape_window(80).center(6).unwrap();
     assert_eq!(lit[(x, 12)].symbol(), "t");
-    assert_eq!(lit[(x, 14)].bg, app.theme.io);
-    assert_eq!(lit[(2, 17)].symbol(), "█");
-    assert_eq!(lit[(2, 17)].fg, app.theme.io);
-    assert_ne!(lit[(2, 17)].fg, lit[(2, 17)].bg);
+    assert_eq!(lit[(x, 14)].bg, app.theme.flash);
+    assert_eq!(lit[(2, 17)].symbol(), " ");
     assert_eq!(lit[(1, 21)].symbol(), "t");
     assert_eq!(lit[(1, 21)].fg, app.theme.io);
-    app.motion.elapse(Duration::from_millis(230));
+    app.motion.elapse(Duration::from_millis(80));
+    let flight = frame(&app);
+    assert!((10..x).any(|col| flight[(col, 16)].symbol() == "t"));
+    assert_eq!(flight[(2, 17)].symbol(), " ");
+    app.motion.elapse(Duration::from_millis(87));
+    let first = frame(&app);
+    assert_eq!(first[(2, 17)].symbol(), "▀");
+    assert_ne!(first[(2, 17)].fg, app.theme.output);
+    app.motion.elapse(Duration::from_millis(63));
     let sweep = frame(&app);
+    assert_eq!(sweep[(2, 17)].symbol(), "█");
     assert_eq!(sweep[(2, 17)].fg, app.theme.output);
-    assert_eq!(sweep[(4, 18)].fg, app.theme.io);
-    assert_ne!(sweep[(4, 18)].fg, sweep[(4, 18)].bg);
+    assert_eq!(sweep[(5, 19)].symbol(), " ");
     app.motion.elapse(Duration::from_millis(90));
     let settled = frame(&app);
+    assert_eq!(settled[(5, 19)].symbol(), "▄");
     assert_eq!(settled[(4, 18)].fg, app.theme.output);
     assert_eq!(settled[(1, 21)].fg, app.theme.output);
     assert_eq!(app.interpreter.total_step_count(), 715);
     for _ in 715..741 {
         app.advance(State::Paused);
     }
+    // Rapid output commits the previous glyphs without waiting for their pulses.
+    let building = frame(&app);
+    assert_eq!(building[(32, 17)].symbol(), " ");
+    assert_ne!(building[(25, 17)].symbol(), " ");
+    app.monochrome = true;
+    assert_eq!(frame(&app)[(32, 17)].symbol(), "▄");
+    app.monochrome = false;
+    app.motion.elapse(Duration::from_millis(320));
     let word = frame(&app);
     for i in 0..6 {
         assert!((1 + i * 6..6 + i * 6).any(|x| (17..21).any(|y| word[(x, y)].symbol() != " ")));

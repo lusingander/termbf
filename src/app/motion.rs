@@ -22,6 +22,12 @@ impl Pulse {
         (self.age.as_secs_f32() / self.duration.as_secs_f32()).min(1.)
     }
 
+    // The byte travels for 140 ms, then the banner builds for 180 ms.
+    pub fn output_phases(&self) -> (f32, f32) {
+        let ms = self.age.as_secs_f32() * 1000.;
+        (ms / 140., ((ms - 140.) / 180.).clamp(0., 1.))
+    }
+
     pub fn travel(&self) -> f32 {
         // A fast frame or a scrolling viewport shows the entire move at once.
         if self.fast || self.shifted || self.steps_ago > 0 {

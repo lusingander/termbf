@@ -1,6 +1,14 @@
-use ratatui::{buffer::Buffer, layout::Rect, style::Color};
+use ratatui::{buffer::Buffer, layout::Rect};
 
-pub(super) fn render(buf: &mut Buffer, area: Rect, bytes: &[u8], color: Color) -> Option<u16> {
+use super::{ColorTheme, glow};
+
+pub(super) fn render(
+    buf: &mut Buffer,
+    area: Rect,
+    bytes: &[u8],
+    theme: &ColorTheme,
+    progress: f32,
+) -> Option<u16> {
     if area.height < 4 {
         return None;
     }
@@ -11,13 +19,27 @@ pub(super) fn render(buf: &mut Buffer, area: Rect, bytes: &[u8], color: Color) -
     let last = chars.len().checked_sub(1)?;
     for (i, ch) in chars.into_iter().rev().enumerate() {
         let rows = glyph(ch);
-        for col in 0..5 {
+        for col in 0u16..5 {
             let mask = 16 >> col;
             for (line, pair) in rows.chunks(2).enumerate() {
-                let symbol = match (
-                    pair[0] & mask != 0,
-                    pair.get(1).is_some_and(|b| b & mask != 0),
-                ) {
+                // Each half-block is a separate dot. Start at the landing point
+                // above the center, then spread down and out to the edges.
+                let mut color = theme.output;
+                let mut visible = |half: usize| {
+                    if !pair.get(half).is_some_and(|bits| bits & mask != 0) {
+                        return false;
+                    }
+                    if i == last && progress < 1. {
+                        let distance = (line * 2 + half) as f32 + f32::from(col.abs_diff(2));
+                        let age = progress * 10. - distance;
+                        if age <= 0. {
+                            return false;
+                        }
+                        color = glow::blend(theme.io, theme.output, (age / 2.).min(1.));
+                    }
+                    true
+                };
+                let symbol = match (visible(0), visible(1)) {
                     (true, true) => '█',
                     (true, false) => '▀',
                     (false, true) => '▄',
@@ -117,8 +139,8 @@ mod tests {
     fn packs_seven_rows_and_keeps_only_the_suffix() {
         let area = Rect::new(3, 2, 12, 4);
         let mut buf = Buffer::empty(area);
-        let color = crate::theme::ColorTheme::default().output;
-        render(&mut buf, area, b"discarded t", color);
+        let theme = ColorTheme::default();
+        render(&mut buf, area, b"discarded t", &theme, 1.);
         let lines: Vec<String> = area
             .rows()
             .map(|row| {
@@ -136,6 +158,6 @@ mod tests {
                 "         ▀▀ "
             ]
         );
-        render(&mut buf, area, b"\xff\n", color);
+        render(&mut buf, area, b"\xff\n", &theme, 1.);
     }
 }
