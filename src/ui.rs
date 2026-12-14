@@ -459,41 +459,45 @@ mod tests {
         use crate::app::editor::{Editor, Target};
         use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-        let program = Program::parse("++".into()).unwrap();
-        let vm = crate::interpreter::Interpreter::new(program, b"", 1, false).unwrap();
-        let mut app = App::new(vm, false);
-        app.monochrome = true;
-        let draw = |app: &App| {
-            let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
-            terminal.draw(|f| render(f, app)).unwrap();
-            terminal.backend().buffer().clone()
-        };
-        let buf = draw(&app);
-        assert!(
-            buf.content()
-                .iter()
-                .all(|c| c.fg == Color::Reset && c.bg == Color::Reset)
-        );
-        assert!(buf[(4, 1)].modifier.contains(Modifier::REVERSED));
-        assert!(!buf[(5, 1)].modifier.contains(Modifier::REVERSED));
-        assert!(buf[(1, 23)].modifier.contains(Modifier::BOLD));
-        assert!(!buf[(7, 23)].modifier.contains(Modifier::BOLD));
-        let tape = Layout::new(Size::new(80, 24), &app).tape;
-        assert!(
-            buf[(40, tape.bottom() - 1)]
-                .modifier
-                .contains(Modifier::REVERSED)
-        );
+        for (width, height) in [(24, 8), (40, 10), (60, 18), (80, 24), (120, 40)] {
+            let program = Program::parse("++".into()).unwrap();
+            let vm = crate::interpreter::Interpreter::new(program, b"", 1, false).unwrap();
+            let mut app = App::new(vm, false);
+            app.monochrome = true;
+            let draw = |app: &App| {
+                let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+                terminal.draw(|f| render(f, app)).unwrap();
+                terminal.backend().buffer().clone()
+            };
+            let buf = draw(&app);
+            assert!(
+                buf.content()
+                    .iter()
+                    .all(|c| c.fg == Color::Reset && c.bg == Color::Reset)
+            );
+            assert!(buf[(4, 1)].modifier.contains(Modifier::REVERSED));
+            assert!(!buf[(5, 1)].modifier.contains(Modifier::REVERSED));
+            assert!(buf[(1, height - 1)].modifier.contains(Modifier::BOLD));
+            assert!(!buf[(7, height - 1)].modifier.contains(Modifier::BOLD));
+            let tape = Layout::new(Size::new(width, height), &app).tape;
+            assert!(
+                buf[(width / 2, tape.bottom() - 1)]
+                    .modifier
+                    .contains(Modifier::REVERSED)
+            );
 
-        let mut draft = Editor::new(Target::Source, "+]".into());
-        draft.key(
-            KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT),
-            &mut String::new(),
-        );
-        app.editor = Some(draft);
-        let buf = draw(&app);
-        assert!(buf[(4, 1)].modifier.contains(Modifier::REVERSED));
-        assert!(buf[(5, 1)].modifier.contains(Modifier::UNDERLINED));
+            let mut draft = Editor::new(Target::Source, "+]".into());
+            draft.key(
+                KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT),
+                &mut String::new(),
+            );
+            app.editor = Some(draft);
+            let buf = draw(&app);
+            assert!(buf[(4, 1)].modifier.contains(Modifier::REVERSED));
+            assert!(buf[(5, 1)].modifier.contains(Modifier::UNDERLINED));
+            let divider = height - (height / 3).clamp(3, 8);
+            assert!(buf[(1, divider + 1)].modifier.contains(Modifier::DIM));
+        }
     }
 
     #[test]
