@@ -275,6 +275,14 @@ fn status(state: State) -> &'static str {
     }
 }
 
+fn step_count(n: usize) -> String {
+    if n == 1 {
+        "1 step".into()
+    } else {
+        format!("{n} steps")
+    }
+}
+
 fn render_header(f: &mut Frame, area: Rect, app: &App) {
     if let State::Error(error) = app.state {
         f.render_widget(
@@ -297,7 +305,7 @@ fn render_header(f: &mut Frame, area: Rect, app: &App) {
         _ => MINT,
     };
     let right = if area.width >= 40 {
-        format!("{status}   {steps} steps   {speed}/s ")
+        format!("{status}   {}   {speed}/s ", step_count(steps))
     } else {
         format!("{status} {steps} {speed}/s ")
     };

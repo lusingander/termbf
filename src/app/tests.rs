@@ -35,6 +35,7 @@ fn right_pauses_and_steps_once_then_space_replays_from_done() {
     press(&mut app, KeyCode::Right);
     assert_eq!(app.state, State::Paused);
     assert_eq!(app.interpreter.total_step_count(), 1);
+    assert!(screen(&app, 80, 24).contains("PAUSED   1 step   16/s"));
     press(&mut app, KeyCode::Right);
     assert_eq!(app.state, State::Done);
     assert_eq!(app.interpreter.output(), &[1]);
@@ -1013,7 +1014,7 @@ fn heatmap_tracks_destinations_through_rewind_resize_and_reset() {
     press(&mut app, KeyCode::Left);
     press(&mut app, KeyCode::Left);
     let rewound = screen(&app, 80, 24);
-    assert!(rewound.contains("3 steps 0-2 1 cell/bin ◆1 hits"));
+    assert!(rewound.contains("3 steps 0-2 1 cell/bin ◆1 hit"));
     assert!(!rewound.contains('▒'));
     press(&mut app, KeyCode::Char('f'));
     app.resize(Size::new(24, 18));

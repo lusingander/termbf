@@ -61,18 +61,27 @@ pub(super) fn render(f: &mut Frame, parts: &Layout, app: &App) {
         app.recent().map(|event| event.ptr_after),
     );
     let current = map.bin(app.interpreter.current_ptr());
-    let range = format!("{} steps 0-{}", app.recent().count(), cells - 1);
+    let range = format!(
+        "{} 0-{}",
+        super::step_count(app.recent().count()),
+        cells - 1
+    );
     let marker = format!("◆{}", map.hits[current]);
     if title.height == 2 {
         for (row, text) in title.rows().zip([format!("{range} {marker}"), map.unit()]) {
             f.render_widget(Line::from(text).fg(MUTED).bg(PANEL), row);
         }
     } else {
+        let unit = if map.hits[current] == 1 {
+            "hit"
+        } else {
+            "hits"
+        };
         band(
             f,
             title,
             "HEATMAP",
-            &format!("{range} {} {marker} hits", map.unit()),
+            &format!("{range} {} {marker} {unit}", map.unit()),
         );
     }
 

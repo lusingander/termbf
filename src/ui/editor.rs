@@ -170,7 +170,11 @@ fn previous_run(f: &mut Frame, app: &App, divider: u16, bottom: u16) {
     let row = |y| Rect::new(0, y, area.width, 1);
     let vm = &app.interpreter;
     let summary = if area.width >= 40 {
-        format!("{}   {} steps", status(app.state), vm.total_step_count())
+        format!(
+            "{}   {}",
+            status(app.state),
+            step_count(vm.total_step_count())
+        )
     } else {
         String::new()
     };
