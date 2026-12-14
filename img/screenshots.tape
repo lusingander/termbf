@@ -30,7 +30,7 @@ Sleep 400ms
 Screenshot "./img/ready.png"
 Sleep 200ms
 
-# Compare all five views at step 579, cell 02 = 0x27.
+# Compare views at step 579, cell 02 = 0x27. Heatmap uses a smaller tape below.
 Hide
 Right@5ms 579
 Sleep 1s
@@ -47,8 +47,6 @@ Screenshot "./img/tape.png"
 Sleep 200ms
 Type "m"
 Sleep 300ms
-Screenshot "./img/heatmap.png"
-Sleep 200ms
 Type "m"
 Sleep 300ms
 Screenshot "./img/bars.png"
@@ -172,3 +170,17 @@ Sleep 200ms
 Hide
 Escape
 Type "d"
+Sleep 300ms
+
+# Capture Heatmap with one bin per cell so the sample's activity is visible.
+Type@5ms "env -u NO_COLOR ./target/debug/termbf --no-motion --cells 16 --source bf/termbf.bf"
+Enter
+Sleep 1s
+Right@5ms 741
+Type@100ms "mmm"
+Sleep 1s
+Show
+Screenshot "./img/heatmap.png"
+Sleep 200ms
+Hide
+Type "q"

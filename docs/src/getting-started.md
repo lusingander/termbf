@@ -27,6 +27,8 @@ Use `j` / `k` or Down / Up to slow down or speed up, and `r` to reset. Stepping 
 
 Press `?` for keyboard shortcuts and `q` to quit.
 
+See [Memory Views](memory-views.md) for what each visualization shows.
+
 ## Open Your Own Program
 
 Choose Open from the start menu, or pass a UTF-8 source file:
