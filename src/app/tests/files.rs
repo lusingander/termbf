@@ -98,7 +98,7 @@ fn failed_save_and_cancelled_or_invalid_reload_preserve_draft_and_history() {
     fs::write(path, ",.").unwrap();
     ctrl(&mut app, 'r');
     press(&mut app, Char('d'));
-    assert!(!app.dirty() && app.editor.is_none() && app.reads_input);
+    assert!(!app.dirty() && app.editor.is_none() && app.interpreter.program().reads_input());
     assert_eq!(app.interpreter.program().source(), ",.");
     assert_eq!(app.interpreter.memory(), &[0]);
     assert_eq!(app.recent().count(), 0);

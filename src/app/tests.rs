@@ -1287,7 +1287,7 @@ fn only_changed_valid_drafts_restart_the_vm() {
     press(&mut app, KeyCode::Char(','));
     app.handle_key_event(apply);
     assert_eq!(app.interpreter.program().source(), ",+.");
-    assert!(app.reads_input);
+    assert!(app.interpreter.program().reads_input());
     assert_eq!(app.state, State::Ready);
     assert_eq!(app.interpreter.memory(), &[0]);
     assert!(app.recent().next().is_none());

@@ -59,7 +59,9 @@ impl Layout {
         let Size { width, height } = size;
         let normal = width >= 60 && height >= 18;
         let debug = u16::from(app.debug && height >= 12);
-        let input = u16::from(app.reads_input || !app.interpreter.input().is_empty());
+        let input = u16::from(
+            app.interpreter.program().reads_input() || !app.interpreter.input().is_empty(),
+        );
         let title = u16::from(normal && !app.focus);
         let header = u16::from(!app.focus || matches!(app.state, State::Error(_)));
         let footer = u16::from(!app.focus || app.rewind_notice.is_some());

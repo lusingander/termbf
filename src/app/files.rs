@@ -100,7 +100,6 @@ impl App {
     }
 
     pub(super) fn install_program(&mut self, program: Program) {
-        self.reads_input = program.reads_input();
         self.interpreter.set_program(program);
         self.reset_views();
     }

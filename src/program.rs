@@ -3,6 +3,7 @@ use std::{fmt, ops::Range};
 #[derive(Debug)]
 pub struct Program {
     source: String,
+    reads_input: bool,
     lines: Vec<Range<usize>>,
     pub instructions: Vec<Instruction>,
 }
@@ -64,7 +65,7 @@ impl Program {
     }
 
     pub fn reads_input(&self) -> bool {
-        self.instructions.iter().any(|i| i.op == Op::Input)
+        self.reads_input
     }
 
     pub fn lines(&self) -> impl ExactSizeIterator<Item = (usize, &str)> + DoubleEndedIterator {
@@ -76,6 +77,7 @@ impl Program {
     pub fn parse(source: String) -> Result<Self, ParseError> {
         let mut instructions: Vec<Instruction> = Vec::new();
         let mut stack = Vec::new();
+        let mut reads_input = false;
         let mut lines = Vec::new();
         let mut start = 0;
         let mut column = 0;
@@ -103,7 +105,10 @@ impl Program {
                 '>' => Op::Right,
                 '<' => Op::Left,
                 '.' => Op::Output,
-                ',' => Op::Input,
+                ',' => {
+                    reads_input = true;
+                    Op::Input
+                }
                 '[' => {
                     stack.push(instructions.len());
                     Op::Open(0) // Filled in when the matching ']' is found.
@@ -132,6 +137,7 @@ impl Program {
         Ok(Self {
             lines,
             source,
+            reads_input,
             instructions,
         })
     }
