@@ -56,6 +56,7 @@ pub enum View {
     Trace,
     Bits,
     Tape,
+    Heatmap,
 }
 
 impl View {
@@ -63,7 +64,8 @@ impl View {
         match self {
             Self::Trace => Self::Bits,
             Self::Bits => Self::Tape,
-            Self::Tape => Self::Trace,
+            Self::Tape => Self::Heatmap,
+            Self::Heatmap => Self::Trace,
         }
     }
 }

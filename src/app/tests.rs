@@ -886,7 +886,7 @@ fn bits_and_tape_agree_at_step_579_in_both_layouts() {
             assert!(screen(&app, width, height).contains("@02  0x27"));
             press(&mut app, KeyCode::Char('v'));
         }
-        for _ in 0..2 {
+        for _ in 0..3 {
             press(&mut app, KeyCode::Char('m'));
         }
         assert_eq!(screen(&app, width, height), trace);
@@ -908,4 +908,29 @@ fn decimal_highlights_cover_all_three_digits_on_writes_and_errors() {
         assert_eq!(buf[(39, 14)].bg, buf[(41, 14)].bg);
         assert_ne!(buf[(41, 14)].bg, buf[(42, 14)].bg);
     }
+}
+
+#[test]
+fn heatmap_tracks_destinations_through_rewind_resize_and_reset() {
+    let program = Program::parse("+>>+<".into()).unwrap();
+    let mut app = App::new(Interpreter::new(program, b"", 3, false).unwrap(), false);
+    app.view = View::Heatmap;
+    for _ in 0..5 {
+        press(&mut app, KeyCode::Right);
+    }
+    let done = screen(&app, 80, 24);
+    assert!(done.contains("5 steps 0-2 1 cell/bin ◆2 hits"));
+    assert_eq!(done.matches('◆').count(), 2);
+    press(&mut app, KeyCode::Left);
+    press(&mut app, KeyCode::Left);
+    let rewound = screen(&app, 80, 24);
+    assert!(rewound.contains("3 steps 0-2 1 cell/bin ◆1 hits"));
+    assert!(!rewound.contains('▒'));
+    press(&mut app, KeyCode::Char('f'));
+    app.resize(Size::new(24, 18));
+    let compact = screen(&app, 24, 18);
+    assert!(compact.contains("3 steps 0-2 ◆1"));
+    assert!(compact.contains("1 cell/bin"));
+    press(&mut app, KeyCode::Char('r'));
+    assert!(screen(&app, 24, 18).contains("0 steps 0-2 ◆0"));
 }

@@ -1,6 +1,7 @@
 mod banner;
 mod bits;
 mod glow;
+mod heatmap;
 pub(crate) mod help;
 mod output;
 mod source;
@@ -139,6 +140,7 @@ pub fn render(f: &mut Frame, app: &App) {
             band(f, parts.trace_title, "TRACE", "+ add  - sub  ↶ loop  . out");
             trace::render(f.buffer_mut(), parts.trace, memory.window, app);
         }
+        View::Heatmap => heatmap::render(f, &parts, app),
         View::Tape => {
             band(
                 f,
