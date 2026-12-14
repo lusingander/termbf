@@ -1,11 +1,17 @@
 use super::*;
-use crate::app::files::Dialog;
+use crate::app::{
+    files::{Action, Dialog},
+    startup::SAMPLES,
+};
 use ratatui::widgets::Clear;
 
 pub(super) fn render(f: &mut Frame, app: &App) {
     let area = f.area();
     if let Some(dialog) = &app.dialog {
         let (title, value, keys) = match dialog {
+            Dialog::Path(Action::Open, path) => {
+                ("Open file", path.clone(), "Enter open  Esc cancel")
+            }
             Dialog::Path(_, path) => ("Save as", path.clone(), "Enter save  Esc cancel"),
             Dialog::Overwrite(_, path) => (
                 "Overwrite file?",
@@ -56,4 +62,56 @@ pub(super) fn render(f: &mut Frame, app: &App) {
         f.render_widget(Clear, row);
         f.render_widget(Line::from(message.as_str()).yellow().bg(PANEL), row);
     }
+}
+
+pub(super) fn startup(f: &mut Frame, selected: usize) {
+    let area = f.area();
+    let wide = area.width >= 50 && area.height >= 14;
+    let width = area.width.min(52);
+    let top = (area.height - if wide { 12 } else { 8 }) / 2;
+    let row = |n| Rect::new((area.width - width) / 2, top + n, width, 1);
+    band(
+        f,
+        row(0),
+        "▟▛ termbf",
+        if wide { "Brainf*ck visualizer" } else { "" },
+    );
+    if wide {
+        f.render_widget(Line::from(" SAMPLES").fg(MUTED), row(5));
+    }
+    let entries = [("n", "New source"), ("o", "Open file")]
+        .into_iter()
+        .map(|(key, label)| (key.to_owned(), label))
+        .chain(
+            SAMPLES
+                .iter()
+                .enumerate()
+                .map(|(i, (name, _))| ((i + 1).to_string(), *name)),
+        );
+    for (i, (key, label)) in entries.enumerate() {
+        let offset = if !wide {
+            1
+        } else if i < 2 {
+            2
+        } else {
+            4
+        };
+        let active = selected == i;
+        let style = if active {
+            Style::new().bg(PANEL).fg(MINT).bold()
+        } else {
+            Style::new().white()
+        };
+        let marker = if active { "›" } else { " " };
+        f.render_widget(
+            Line::from(format!(" {marker}  {key}   {label}")).style(style),
+            row(i as u16 + offset),
+        );
+    }
+    let keys = if wide {
+        " ↑↓ select   Enter open   q quit"
+    } else {
+        " ↑↓  Enter open  q quit"
+    };
+    f.render_widget(Line::from(keys).fg(MUTED), row(if wide { 11 } else { 7 }));
 }

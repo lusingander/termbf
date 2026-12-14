@@ -2,6 +2,7 @@ pub(crate) mod editor;
 pub(crate) mod files;
 mod history;
 mod motion;
+pub(crate) mod startup;
 
 use std::{
     io,
@@ -79,6 +80,7 @@ pub struct App {
     pub editor: Option<Editor>,
     clipboard: String,
     pub document: Document,
+    pub startup: Option<usize>,
     pub dialog: Option<Dialog>,
     pub message: Option<String>,
     pub reads_input: bool,
@@ -101,6 +103,7 @@ impl App {
             rewind_notice: None,
             editor: None,
             clipboard: String::new(),
+            startup: None,
             dialog: None,
             message: None,
             document: Document::detached("untitled", interpreter.program().source()),
@@ -130,7 +133,11 @@ impl App {
         terminal: &mut Terminal<B>,
     ) -> io::Result<()> {
         self.resize(terminal.size()?);
-        if self.editor.is_none() && self.size.width >= 40 && !ui::too_small(self.size) {
+        if self.startup.is_none()
+            && self.editor.is_none()
+            && self.size.width >= 40
+            && !ui::too_small(self.size)
+        {
             self.motion.transition(Scene::Intro);
         }
         self.run(30, Instant::now, event::wait, |app| {
@@ -303,6 +310,9 @@ impl App {
                 self.dialog_key(key.code);
             }
             return;
+        }
+        if let Some(selected) = self.startup {
+            return self.startup_key(key, selected);
         }
         if self.help_scroll.is_none()
             && self

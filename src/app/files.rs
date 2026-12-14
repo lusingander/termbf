@@ -7,6 +7,7 @@ use super::{App, Document, Program, Target};
 
 #[derive(Clone, Copy)]
 pub enum Action {
+    Open,
     Save,
     SaveAndQuit,
 }
@@ -123,7 +124,12 @@ impl App {
             (Dialog::Overwrite(action, path), Char('y')) => self.save_to(action, path, true),
             (Dialog::Path(action, mut text), code) => {
                 match code {
-                    Enter if !text.is_empty() => return self.save_to(action, text.into(), false),
+                    Enter if !text.is_empty() => {
+                        return match action {
+                            Action::Open => self.open_path(text),
+                            _ => self.save_to(action, text.into(), false),
+                        };
+                    }
                     Backspace => {
                         if let Some((i, _)) = text.grapheme_indices(true).next_back() {
                             text.truncate(i);

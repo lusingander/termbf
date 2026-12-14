@@ -15,7 +15,7 @@ use ratatui::crossterm::{
 };
 
 use crate::{
-    app::{App, editor::Editor},
+    app::App,
     document::Document,
     interpreter::{DEFAULT_CELLS, Interpreter},
     program::Program,
@@ -28,9 +28,9 @@ use crate::{
     after_help = "Input is UTF-8. Each comma reads one byte (zero at EOF). Each dot writes one byte.\nMoving off the tape or writing more than 16 MiB of output stops execution."
 )]
 struct Args {
-    /// brainf*ck source code file
+    /// Open a source file instead of the start menu
     #[arg(short = 's', long = "source", value_name = "FILE")]
-    source_file: PathBuf,
+    source_file: Option<PathBuf>,
 
     /// Number of tape cells (1..=16777216)
     #[arg(long, default_value_t = DEFAULT_CELLS)]
@@ -51,32 +51,34 @@ struct Args {
 
 fn main() -> std::io::Result<()> {
     let args = Args::parse();
-    let document = Document::open(args.source_file)?;
-    let source = &document.saved;
-
-    let (program, draft) = match Program::parse(source.clone()) {
-        Ok(program) => (program, None),
-        Err(error) if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() => (
-            Program::parse(String::new()).unwrap(),
-            Some(Editor::invalid_source(source.clone(), error)),
-        ),
-        Err(error) => {
-            eprintln!("{}:{error}", document.path.as_ref().unwrap().display());
-            std::process::exit(1);
-        }
-    };
+    let program = Program::parse(String::new()).unwrap();
     let interpreter =
         Interpreter::new(program, b"", args.cells, args.strict).unwrap_or_else(|err| {
             eprintln!("termbf: {err}");
             std::process::exit(1);
         });
     let mut app = App::new(interpreter, args.debug);
-    app.editor = draft;
+    let interactive = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
+    if let Some(path) = args.source_file {
+        app.open_document(Document::open(path.clone())?);
+        if let Some(error) = app.editor.as_ref().and_then(|draft| draft.error.as_ref())
+            && !interactive
+        {
+            eprintln!("{}:{error}", path.display());
+            std::process::exit(1);
+        }
+    } else {
+        app.startup = Some(0);
+    }
+    if !interactive {
+        return Err(std::io::Error::other(
+            "termbf requires an interactive terminal",
+        ));
+    }
     if args.no_motion {
         app.motion.toggle();
     }
-    app.document = document;
-    let mut terminal = ratatui::init();
+    let mut terminal = ratatui::try_init()?;
     let ret =
         execute!(std::io::stdout(), EnableBracketedPaste).and_then(|()| app.start(&mut terminal));
     let cleanup = execute!(std::io::stdout(), DisableBracketedPaste);

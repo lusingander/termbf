@@ -131,6 +131,9 @@ fn render_content(f: &mut Frame, app: &App) {
         area,
         Style::new().bg(Color::Rgb(13, 19, 27)).fg(Color::White),
     );
+    if let Some(selected) = app.startup {
+        return files::startup(f, selected);
+    }
     if let Some(draft) = &app.editor {
         return editor::render(f, app, draft);
     }
