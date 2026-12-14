@@ -2,6 +2,10 @@ use std::time::Duration;
 
 use crate::interpreter::{Change, StepEvent};
 
+// Bound the wake in both time and instructions. Several moves can share a frame.
+const TRAIL_DURATION: Duration = Duration::from_millis(320);
+const TRAIL_STEPS: usize = 12;
+
 #[derive(Clone, Copy)]
 pub struct Pulse {
     pub event: StepEvent,
@@ -9,12 +13,22 @@ pub struct Pulse {
     duration: Duration,
     pub shifted: bool,
     pub fast: bool,
+    pub steps_ago: usize,
     pending: bool,
 }
 
 impl Pulse {
     pub fn progress(self) -> f32 {
-        self.age.as_secs_f32() / self.duration.as_secs_f32()
+        (self.age.as_secs_f32() / self.duration.as_secs_f32()).min(1.)
+    }
+
+    pub fn travel(&self) -> f32 {
+        // A fast frame or a scrolling viewport shows the entire move at once.
+        if self.fast || self.shifted || self.steps_ago > 0 {
+            1.
+        } else {
+            1. - (1. - self.progress()).powi(3)
+        }
     }
 }
 
@@ -85,7 +99,18 @@ impl Motion {
     }
 
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = &Pulse> {
-        self.pulses.iter()
+        self.pulses.iter().filter(|p| p.age < p.duration)
+    }
+
+    pub fn trail(&self) -> impl Iterator<Item = (&Pulse, f32)> {
+        self.pulses
+            .iter()
+            .filter(|p| p.event.change == Change::Move)
+            .map(|p| {
+                let time = 1. - p.age.as_secs_f32() / TRAIL_DURATION.as_secs_f32();
+                let distance = 1. - p.steps_ago as f32 / TRAIL_STEPS as f32;
+                (p, time * distance)
+            })
     }
 
     pub fn clear(&mut self) {
@@ -111,7 +136,11 @@ impl Motion {
             if !pulse.pending {
                 pulse.age += elapsed;
             }
-            pulse.age < pulse.duration
+            if pulse.event.change == Change::Move {
+                pulse.age < TRAIL_DURATION
+            } else {
+                pulse.age < pulse.duration
+            }
         });
     }
 
@@ -131,25 +160,31 @@ impl Motion {
             Change::Output { .. } => 320,
         };
         // Repeated activity refreshes a target instead of queuing animations.
-        self.pulses
-            .retain(|p| match (event.change, p.event.change) {
+        self.pulses.retain_mut(|p| {
+            if p.event.change == Change::Move {
+                p.steps_ago += 1;
+                if p.steps_ago >= TRAIL_STEPS {
+                    return false;
+                }
+            }
+            match (event.change, p.event.change) {
                 (Change::Write { .. }, Change::Write { .. }) => {
                     event.ptr_after != p.event.ptr_after
                 }
-                (Change::Move, Change::Move) => {
-                    fast && p.fast && event.ptr_after != p.event.ptr_after
-                }
+                (Change::Move, Change::Move) => event.ptr_after != p.event.ptr_after,
                 (Change::Branch { .. }, Change::Branch { .. })
                 | (Change::Input { .. }, Change::Input { .. })
                 | (Change::Output { .. }, Change::Output { .. }) => false,
                 _ => true,
-            });
+            }
+        });
         self.pulses.push(Pulse {
             event,
             age: Duration::ZERO,
             duration: Duration::from_millis(ms),
             shifted,
             fast,
+            steps_ago: 0,
             pending: fast,
         });
     }

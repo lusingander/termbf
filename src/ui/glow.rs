@@ -21,7 +21,43 @@ fn highlight_cell(buf: &mut Buffer, parts: &Layout, app: &App, x: u16, color: Co
     }
 }
 
+// Project each segment from tape addresses, so scrolling never leaves a trail
+// attached to the previous screen columns. Leave the selected cell untouched.
+fn pointer_trail(buf: &mut Buffer, parts: &Layout, app: &App) {
+    if app.monochrome {
+        return;
+    }
+    let theme = &app.theme;
+    let window = app.tape_window(parts.tape.width);
+    let y = parts.tape.bottom() - 2;
+    for (pulse, fade) in app.motion.trail() {
+        let (Some(from), Some(to)) = (
+            window.center(pulse.event.ptr_before),
+            window.center(pulse.event.ptr_after),
+        ) else {
+            continue;
+        };
+        let travel = pulse.travel();
+        for x in from.min(to)..=from.max(to) {
+            let along = x.abs_diff(from) as f32 / from.abs_diff(to) as f32;
+            if along > travel {
+                continue;
+            }
+            let strength = fade * (0.65 + 0.35 * along);
+            for (row, weight) in [(y, 0.45), (y + 1, 0.16)] {
+                let cell = &mut buf[(x, row)];
+                if cell.bg == theme.active {
+                    continue;
+                }
+                let opacity = if cell.symbol() == " " { weight } else { 0.14 };
+                cell.set_bg(blend(theme.panel, theme.movement, strength * opacity));
+            }
+        }
+    }
+}
+
 pub(super) fn tape(buf: &mut Buffer, parts: &Layout, app: &App) {
+    pointer_trail(buf, parts, app);
     let theme = &app.theme;
     let window = app.tape_window(parts.tape.width);
     for pulse in app.motion.iter() {
@@ -51,10 +87,11 @@ pub(super) fn tape(buf: &mut Buffer, parts: &Layout, app: &App) {
             Change::Move => {
                 if app.view == View::Trace
                     && !pulse.shifted
+                    && pulse.steps_ago == 0
                     && parts.trace.height > 0
                     && let Some(start) = window.center(event.ptr_before)
                 {
-                    let head = x as f32 + (start as f32 - x as f32) * (1. - t).powi(3);
+                    let head = start as f32 + (x as f32 - start as f32) * pulse.travel();
                     for col in start.min(x)..=start.max(x) {
                         let intensity = if pulse.fast {
                             0.35 * (1. - t)

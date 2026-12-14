@@ -857,6 +857,71 @@ fn pointer_trail_moves_without_changing_the_committed_address() {
 }
 
 #[test]
+fn pointer_wake_connects_moves_and_fades_without_changing_tape_values() {
+    let program = Program::parse(">>>+".into()).unwrap();
+    let mut app = App::new(Interpreter::new(program, b"", 8, false).unwrap(), false);
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    let mut draw = |app: &App| {
+        terminal.draw(|f| ui::render(f, app)).unwrap();
+        terminal.backend().buffer().clone()
+    };
+    app.advance(State::Paused);
+    assert_eq!(draw(&app)[(10, 13)].bg, app.theme.panel);
+    app.motion.elapse(Duration::from_millis(60));
+    assert_ne!(draw(&app)[(10, 13)].bg, app.theme.panel);
+    app.advance(State::Paused);
+    app.motion.elapse(Duration::from_millis(120));
+    let wake = draw(&app);
+    assert_ne!(wake[(10, 13)].bg, app.theme.panel);
+    assert_ne!(wake[(20, 13)].bg, wake[(10, 13)].bg);
+    assert_eq!(wake[(25, 14)].bg, app.theme.active);
+    assert!(app.motion.active());
+    app.motion.elapse(Duration::from_millis(200));
+    assert!(!app.motion.active());
+    let settled = draw(&app);
+    assert_eq!(settled[(10, 13)].bg, app.theme.panel);
+    assert_eq!(settled[(20, 13)].bg, app.theme.panel);
+    assert!(
+        wake.content()
+            .iter()
+            .zip(settled.content())
+            .all(|(a, b)| a.symbol() == b.symbol())
+    );
+
+    app.advance(State::Paused);
+    press(&mut app, KeyCode::Left);
+    assert_eq!(draw(&app), settled);
+}
+
+#[test]
+fn fast_pointer_wake_follows_addresses_when_the_tape_scrolls() {
+    let program = Program::parse(">".repeat(20)).unwrap();
+    let mut app = App::new(
+        Interpreter::new(program, b"", DEFAULT_CELLS, false).unwrap(),
+        false,
+    );
+    app.speed.faster();
+    app.speed.faster();
+    for _ in 0..20 {
+        app.advance(State::Running);
+    }
+    assert_eq!(app.motion.trail().count(), 12);
+    let window = app.tape_window(80);
+    assert_eq!(window.center(20), Some(65));
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    terminal.draw(|f| ui::render(f, &app)).unwrap();
+    let buf = terminal.backend().buffer();
+    assert_ne!(buf[(10, 13)].bg, app.theme.panel);
+    assert_ne!(buf[(10, 13)].bg, buf[(60, 13)].bg);
+    assert_eq!(buf[(70, 13)].bg, app.theme.panel);
+    app.motion.drawn();
+    app.motion.elapse(Duration::from_millis(80));
+    assert!(app.motion.active());
+    app.resize(Size::new(24, 8));
+    assert!(!app.motion.active());
+}
+
+#[test]
 fn a_taken_branch_sweeps_the_scope_without_moving_the_source_cursor() {
     let mut app = test_app("[+++]+");
     app.advance(State::Paused);
