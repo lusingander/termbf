@@ -88,6 +88,32 @@ impl History {
         self.loops.last().copied()
     }
 
+    // Match the current pass against the previous one by step within the loop.
+    // Above the latest back edge, keep the original path of the previous pass.
+    pub(super) fn loop_echo(
+        &self,
+        now: usize,
+        exit_age: Option<usize>,
+    ) -> Option<impl Iterator<Item = (usize, &StepEvent)>> {
+        let entry = |age| self.events.iter().rev().nth(age);
+        let current = match exit_age {
+            Some(age) => entry(age)?.ended?,
+            None => self.iteration()?,
+        };
+        let elapsed = now - current.start;
+        let previous = entry(elapsed)?.ended?;
+        let length = current.start - previous.start;
+        let end = (elapsed + length).min(RECENT_LIMIT);
+        Some((exit_age.unwrap_or(0)..end).filter_map(move |age| {
+            let source = if age < elapsed { age + length } else { age };
+            // Inner loops may make two passes different lengths.
+            if source < elapsed {
+                return None;
+            }
+            Some((age, &entry(source)?.event))
+        }))
+    }
+
     pub(super) fn recent(&self) -> impl Iterator<Item = &StepEvent> {
         self.events
             .iter()
@@ -107,6 +133,44 @@ impl History {
 mod tests {
     use super::*;
     use crate::{interpreter::Interpreter, program::Program};
+
+    #[test]
+    fn echo_uses_previous_addresses_even_when_the_loop_moves_on() {
+        let mut history = History::default();
+        let program = Program::parse(">+<+[>]".into()).unwrap();
+        let mut vm = Interpreter::new(program, b"", 3, false).unwrap();
+        for _ in 0..8 {
+            let event = vm.step().unwrap().unwrap();
+            history.record(event, vm.total_step_count());
+        }
+        assert_eq!(vm.current_ptr(), 2);
+        let echo = history
+            .loop_echo(8, None)
+            .unwrap()
+            .map(|(age, event)| (age, event.ptr_before, event.ptr_after))
+            .collect::<Vec<_>>();
+        assert_eq!(echo, [(0, 0, 1), (1, 1, 1), (2, 0, 1)]);
+    }
+
+    #[test]
+    fn longer_second_pass_does_not_echo_unrelated_steps() {
+        let mut history = History::default();
+        // The first pass skips [-], the second enters it.
+        let program = Program::parse("++[>[-]+<-]".into()).unwrap();
+        let mut vm = Interpreter::new(program, b"", 2, false).unwrap();
+        while let Some(event) = vm.step().unwrap() {
+            history.record(event, vm.total_step_count());
+        }
+        let echo = history
+            .loop_echo(vm.total_step_count(), Some(0))
+            .unwrap()
+            .map(|(age, event)| (age, event.pc_before))
+            .collect::<Vec<_>>();
+        assert_eq!(echo.len(), 12);
+        assert_eq!(echo[0], (2, 10));
+        assert_eq!(echo[5], (7, 3));
+        assert_eq!(echo[6], (8, 10));
+    }
 
     #[test]
     fn evicts_old_events_but_keeps_recent_events_at_the_undo_boundary() {

@@ -47,6 +47,7 @@ pub(super) fn render(buf: &mut Buffer, area: Rect, window: TapeWindow, app: &App
         return;
     }
     let theme = &app.theme;
+    draw_loop(buf, area, window, app);
     for address in window.base..window.base + window.count {
         let x = area.x + window.center(address).unwrap();
         let active = address == app.interpreter.current_ptr();
@@ -57,11 +58,8 @@ pub(super) fn render(buf: &mut Buffer, area: Rect, window: TapeWindow, app: &App
                 guide = glow::blend(guide, theme.active, 0.15 + 0.4 * depth);
                 for col in x - 1..=x + 1 {
                     let weight = if col == x { 0.12 } else { 0.06 };
-                    buf[(col, y)].set_bg(glow::blend(
-                        theme.background,
-                        theme.active,
-                        weight * depth,
-                    ));
+                    let cell = &mut buf[(col, y)];
+                    cell.set_bg(glow::blend(cell.bg, theme.active, weight * depth));
                 }
             }
             buf[(x, y)].set_char('┊').set_fg(guide);
@@ -76,6 +74,83 @@ pub(super) fn render(buf: &mut Buffer, area: Rect, window: TapeWindow, app: &App
     draw_marks(buf, area, window, &events, capacity, theme);
 }
 
+// Clip a move crossing the viewport, but never draw a segment entirely outside it.
+fn segment(area: Rect, window: TapeWindow, event: &StepEvent) -> Option<(u16, u16)> {
+    let from = window.center(event.ptr_before);
+    let to = window.center(event.ptr_after);
+    if from.is_none() && to.is_none() {
+        return None;
+    }
+    let edge = if event.ptr_before.min(event.ptr_after) < window.base {
+        area.left()
+    } else {
+        area.right() - 1
+    };
+    let project = |x: Option<u16>| x.map_or(edge, |col| area.x + col);
+    Some((project(from), project(to)))
+}
+
+fn draw_loop(buf: &mut Buffer, area: Rect, window: TapeWindow, app: &App) {
+    if app.monochrome {
+        return;
+    }
+    let theme = &app.theme;
+    let close = app.motion.iter().find_map(|pulse| {
+        let Change::Branch { taken, matching_pc } = pulse.event.change else {
+            return None;
+        };
+        (matching_pc < pulse.event.pc_before).then_some((pulse, taken))
+    });
+    let exit = close.filter(|(_, taken)| !taken);
+    let fade = exit.map_or(1., |(pulse, _)| 1. - pulse.progress());
+    let capacity = usize::from(area.height) * 4;
+    // Use only background color for the echo. Braille always represents real steps.
+    if let Some(echo) = app.loop_echo(exit.map(|(pulse, _)| pulse.steps_ago)) {
+        for (age, event) in echo.take_while(|(age, _)| *age < capacity) {
+            let Some((a, b)) = segment(area, window, event) else {
+                continue;
+            };
+            let y = area.bottom() - 1 - (age / 4) as u16;
+            let strength = fade * (1. - 0.6 * age as f32 / capacity as f32);
+            let pad = if a == b { 2 } else { 0 };
+            let left = a.min(b).saturating_sub(pad).max(area.left());
+            let right = a.max(b).saturating_add(pad).min(area.right() - 1);
+            for x in left..=right {
+                let weight = if a == b && x.abs_diff(a) == 2 {
+                    0.09
+                } else {
+                    0.19
+                };
+                buf[(x, y)].set_bg(glow::blend(
+                    theme.background,
+                    theme.branch,
+                    weight * strength,
+                ));
+            }
+        }
+    }
+
+    // The wave travels along the row containing ']', even as that row scrolls.
+    if let Some((pulse, true)) = close
+        && pulse.steps_ago < capacity
+        && let Some(col) = window.center(pulse.event.ptr_after)
+    {
+        let t = pulse.progress();
+        let y = area.bottom() - 1 - (pulse.steps_ago / 4) as u16;
+        let reach = col.max(area.width - 1 - col) as f32;
+        let radius = (6. + reach * 0.08).min(16.);
+        let front = (reach + radius) * t;
+        for x in 0..area.width {
+            let distance = (x.abs_diff(col) as f32 - front).abs();
+            if distance < radius {
+                let light = (1. - distance / radius) * (1. - t) * 0.48;
+                let cell = &mut buf[(area.x + x, y)];
+                cell.set_bg(glow::blend(cell.bg, theme.branch, light));
+            }
+        }
+    }
+}
+
 fn draw_paths(
     buf: &mut Buffer,
     area: Rect,
@@ -84,25 +159,12 @@ fn draw_paths(
     capacity: usize,
     theme: &ColorTheme,
 ) {
-    let project = |addr| window.center(addr).map(|x| area.x + x);
     for (age, event) in events.iter().enumerate().rev() {
         let y = area.bottom() - 1 - (age / 4) as u16;
         let row = 3 - age % 4;
-        let from = project(event.ptr_before);
-        let to = project(event.ptr_after);
-        if from.is_none() && to.is_none() {
+        let Some((a, b)) = segment(area, window, event) else {
             continue;
-        }
-        // A move across the visible boundary ends at the edge of the viewport.
-        let clip = |addr| {
-            if addr < window.base {
-                area.left()
-            } else {
-                area.right() - 1
-            }
         };
-        let a = from.unwrap_or_else(|| clip(event.ptr_before));
-        let b = to.unwrap_or_else(|| clip(event.ptr_after));
         let color = shade(theme, theme.movement, age, capacity);
         for x in a.min(b)..=a.max(b) {
             dot(buf, x, y, row, x != a.max(b), color);

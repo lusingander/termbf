@@ -665,6 +665,63 @@ fn iteration_counter_outlives_evicted_history_and_resets_on_replay() {
 }
 
 #[test]
+fn loop_echo_tracks_back_edges_and_fades_after_the_last_pass() {
+    let program = Program::parse("++[>+<-]++++".into()).unwrap();
+    let mut app = App::new(Interpreter::new(program, b"", 8, false).unwrap(), false);
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    let mut draw = |app: &App| {
+        terminal.draw(|f| ui::render(f, app)).unwrap();
+        terminal.backend().buffer().clone()
+    };
+    let advance = |app: &mut App| {
+        app.motion.elapse(Duration::from_secs(1));
+        app.advance(State::Paused);
+    };
+    for _ in 0..7 {
+        advance(&mut app);
+    }
+    assert!(app.loop_echo(None).is_none());
+    advance(&mut app);
+    assert_eq!(app.iteration(), Some(2));
+    let jump = draw(&app);
+    assert_eq!(jump[(5, 12)].symbol(), "↶");
+    assert_eq!(jump[(48, 12)].bg, app.theme.background);
+    app.motion.elapse(Duration::from_millis(165));
+    let wave = draw(&app);
+    assert_ne!(wave[(48, 12)].bg, app.theme.background);
+    app.motion.elapse(Duration::from_millis(165));
+    let settled = draw(&app);
+    assert_eq!(settled[(48, 12)].bg, app.theme.background);
+    assert_ne!(settled[(10, 12)].bg, app.theme.background);
+
+    for _ in 0..5 {
+        advance(&mut app);
+    }
+    assert_eq!(app.iteration(), None);
+    let exit = draw(&app);
+    assert_ne!(exit[(10, 12)].bg, app.theme.background);
+    assert_ne!(exit[(5, 12)].symbol(), "↶");
+    app.motion.elapse(Duration::from_millis(165));
+    let fading = draw(&app);
+    assert_ne!(fading[(10, 12)].bg, exit[(10, 12)].bg);
+    for _ in 0..4 {
+        app.advance(State::Paused);
+    }
+    let shifted = draw(&app);
+    assert_ne!(shifted[(10, 11)].bg, app.theme.background);
+    assert_eq!(shifted[(10, 11)].symbol(), fading[(10, 12)].symbol());
+    assert_eq!(shifted[(10, 12)].bg, app.theme.background);
+    app.motion.elapse(Duration::from_millis(165));
+    let done = draw(&app);
+    assert_eq!(done[(10, 11)].bg, app.theme.background);
+    assert_eq!(done[(10, 11)].symbol(), shifted[(10, 11)].symbol());
+    for _ in 0..9 {
+        app.step_back().unwrap();
+    }
+    assert_eq!(draw(&app), settled);
+}
+
+#[test]
 fn sample_trace_shows_the_staircase_loop_exit_and_output() {
     let program = Program::parse(std::fs::read_to_string("bf/termbf.bf").unwrap()).unwrap();
     let vm = Interpreter::new(program, b"", DEFAULT_CELLS, false).unwrap();

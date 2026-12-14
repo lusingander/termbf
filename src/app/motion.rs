@@ -161,11 +161,9 @@ impl Motion {
         };
         // Repeated activity refreshes a target instead of queuing animations.
         self.pulses.retain_mut(|p| {
-            if p.event.change == Change::Move {
-                p.steps_ago += 1;
-                if p.steps_ago >= TRAIL_STEPS {
-                    return false;
-                }
+            p.steps_ago += 1;
+            if p.event.change == Change::Move && p.steps_ago >= TRAIL_STEPS {
+                return false;
             }
             match (event.change, p.event.change) {
                 (Change::Write { .. }, Change::Write { .. }) => {

@@ -135,6 +135,14 @@ impl App {
         self.history.iteration().map(|pass| pass.number)
     }
 
+    pub fn loop_echo(
+        &self,
+        exit_age: Option<usize>,
+    ) -> Option<impl Iterator<Item = (usize, &StepEvent)>> {
+        self.history
+            .loop_echo(self.interpreter.total_step_count(), exit_age)
+    }
+
     pub fn start<B: Backend<Error = io::Error>>(
         &mut self,
         terminal: &mut Terminal<B>,
