@@ -1,5 +1,7 @@
 use ratatui::{Frame, layout::Rect, style::Stylize, text::Line};
 
+use unicode_width::UnicodeWidthStr;
+
 use super::{App, MINT, PANEL, State, View, keys};
 
 fn shortcuts(app: &App) -> [(&'static str, &'static str); 17] {
@@ -74,18 +76,24 @@ pub(super) fn render(f: &mut Frame, app: &App, offset: usize) {
             .bold(),
         row(0),
     );
+    // Leave at least one column between the longest key and its action.
+    let key_width = rows.iter().map(|(key, _)| key.width()).max().unwrap() as u16;
+    let action_width = rows.iter().map(|(_, action)| action.width()).max().unwrap() as u16;
+    let action_x = width
+        .saturating_sub(action_width + 1)
+        .clamp(key_width + 2, key_width + 5);
     for (i, (key, action)) in rows
         .into_iter()
         .skip(offset)
         .take(usize::from(height - 2))
         .enumerate()
     {
-        let label = Line::from(vec![
-            " ".into(),
-            keys::key(format!("{key:<9}")),
+        let y = y + i as u16 + 1;
+        f.render_widget(keys::key(key), Rect::new(x + 1, y, action_x - 2, 1));
+        f.render_widget(
             action.white(),
-        ]);
-        f.render_widget(label, row(i as u16 + 1));
+            Rect::new(x + action_x, y, width - action_x - 1, 1),
+        );
     }
     let scroll: &[keys::Hint] = if max_scroll(app, height) > 0 {
         &[("↑↓", "Scroll")]

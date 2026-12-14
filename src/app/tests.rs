@@ -1378,3 +1378,26 @@ fn first_output_and_rewind_keep_the_tape_and_output_in_place() {
         assert_eq!(draw(&app), before);
     }
 }
+
+#[test]
+fn help_keeps_actions_aligned_when_scrolling_to_the_longest_key() {
+    let mut app = test_app("+");
+    for (width, height) in [(24, 8), (40, 10), (60, 18), (80, 24), (120, 40)] {
+        app.resize(Size::new(width, height));
+        press(&mut app, KeyCode::Char('?'));
+        let column = |text: &str, label: &str| {
+            text[..text.find(label).unwrap()].chars().count() % usize::from(width)
+        };
+        let first = screen(&app, width, height);
+        let x = column(&first, "Change speed");
+        assert_eq!(column(&first, "HEX DEC ASCII"), x);
+        for _ in 0..20 {
+            press(&mut app, KeyCode::Down);
+        }
+        let last = screen(&app, width, height);
+        assert!(last.contains("q/Ctrl+C"));
+        assert_eq!(column(&last, "Quit"), x);
+        assert!(last.contains("Esc Close"));
+        press(&mut app, KeyCode::Esc);
+    }
+}
