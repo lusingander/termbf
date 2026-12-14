@@ -5,6 +5,7 @@ edition = "2024"
 description = "Terminal Brainf*ck visualizer"
 authors = ["Kyosuke Fujimoto <kyoro.f@gmail.com>"]
 repository = "https://github.com/lusingander/termbf"
+documentation = "https://lusingander.github.io/termbf/"
 readme = "README.md"
 license = "MIT"
 keywords = ["brainfuck", "interpreter", "cli", "tui", "terminal"]
