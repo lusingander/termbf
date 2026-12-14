@@ -6,6 +6,7 @@ mod files;
 mod glow;
 mod heatmap;
 pub(crate) mod help;
+mod keys;
 mod output;
 mod source;
 mod trace;
@@ -136,7 +137,7 @@ fn render_content(f: &mut Frame, app: &App) {
             Paragraph::new(if app.editor.is_some() || app.dialog.is_some() {
                 "resize to 24×8"
             } else {
-                "q quit  ·  need 24×8"
+                "q Quit  ·  need 24×8"
             }),
             area,
         );
@@ -244,10 +245,7 @@ fn render_content(f: &mut Frame, app: &App) {
         );
     }
     if !parts.footer.is_empty() {
-        f.render_widget(
-            Line::from(hints(app, parts.output)).style(Style::new().bg(PANEL).fg(MINT)),
-            parts.footer,
-        );
+        f.render_widget(hints(app, parts.output), parts.footer);
     }
 }
 
@@ -409,40 +407,44 @@ fn render_input(f: &mut Frame, area: Rect, app: &App) {
     f.render_widget(Line::from(spans), area);
 }
 
-fn hints(app: &App, output: Rect) -> String {
-    let width = output.width;
+fn hints(app: &App, output: Rect) -> Line<'static> {
     if let Some(reason) = app.rewind_notice {
-        return format!(" {reason}");
+        return Line::from(format!(" {reason}")).bg(PANEL).fg(MINT);
     }
     let mut hints = match app.state {
-        State::Running => vec!["Space pause", "←→ step"],
-        State::Ready | State::Paused => vec!["Space play", "←→ step"],
-        State::Done if app.interpreter.total_step_count() > 0 => vec!["Space replay", "← back"],
-        State::Error(_) if app.interpreter.total_step_count() > 0 => vec!["← back"],
+        State::Running => vec![("Space", "Pause"), ("←→", "Step")],
+        State::Ready | State::Paused => vec![("Space", "Play"), ("←→", "Step")],
+        State::Done if app.interpreter.total_step_count() > 0 => {
+            vec![("Space", "Replay"), ("←", "Back")]
+        }
+        State::Error(_) if app.interpreter.total_step_count() > 0 => vec![("←", "Back")],
         State::Done | State::Error(_) => vec![],
     };
-    hints.extend(["↑↓ speed", "r reset"]);
-    hints.push(if app.motion.enabled() {
-        "a FX:on"
-    } else {
-        "a FX:off"
-    });
-    hints.extend(["e source", "i input", "m view", "v value", "f focus"]);
+    hints.extend([
+        ("↑↓", "Speed"),
+        ("r", "Reset"),
+        (
+            "a",
+            if app.motion.enabled() {
+                "FX:on"
+            } else {
+                "FX:off"
+            },
+        ),
+        ("e", "Source"),
+        ("i", "Input"),
+        ("m", "View"),
+        ("v", "Value"),
+        ("f", "Focus"),
+    ]);
     if !app.output.following() {
-        hints.insert(0, "End tail");
+        hints.insert(0, ("End", "Tail"));
     }
     if app.output.can_scroll(output.height) {
-        hints.push("PgUp/Dn");
+        hints.push(("PgUp/Dn", "Scroll"));
     }
-    let mut text = String::from(" ");
-    for hint in hints {
-        if text.width() + hint.width() + 16 <= usize::from(width) {
-            text.push_str(hint);
-            text.push_str("  ");
-        }
-    }
-    text.push_str("? help  q quit");
-    text
+    let quit = if output.width < 32 { "" } else { "Quit" };
+    keys::bar(output.width, &hints, &[("?", "Help"), ("q", quit)])
 }
 
 #[cfg(test)]
@@ -478,6 +480,8 @@ mod tests {
         );
         assert!(buf[(4, 1)].modifier.contains(Modifier::REVERSED));
         assert!(!buf[(5, 1)].modifier.contains(Modifier::REVERSED));
+        assert!(buf[(1, 23)].modifier.contains(Modifier::BOLD));
+        assert!(!buf[(7, 23)].modifier.contains(Modifier::BOLD));
         let tape = Layout::new(Size::new(80, 24), &app).tape;
         assert!(
             buf[(40, tape.bottom() - 1)]

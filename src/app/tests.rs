@@ -840,7 +840,7 @@ fn focus_retains_status_errors_and_rewind_notices() {
     press(&mut app, KeyCode::Right);
     let view = screen(&app, 80, 24);
     assert!(view.contains("PAUSED"));
-    for hidden in ["termbf", "TRACE", "q quit"] {
+    for hidden in ["termbf", "TRACE", "q Quit"] {
         assert!(!view.contains(hidden));
     }
     press(&mut app, KeyCode::Right);
