@@ -78,18 +78,34 @@ pub(super) fn render(f: &mut Frame, app: &App) {
 
 pub(super) fn startup(f: &mut Frame, selected: usize) {
     let area = f.area();
-    let wide = area.width >= 50 && area.height >= 14;
+    let spacious = area.height >= 13;
+    let files = u16::from(area.height >= 10);
+    let samples = u16::from(area.height >= 9);
+    let gap = u16::from(spacious);
+    let height = 8 + files + samples + 3 * gap;
     let width = area.width.min(52);
-    let top = (area.height - if wide { 12 } else { 8 }) / 2;
+    let top = (area.height - height) / 2;
     let row = |n| Rect::new((area.width - width) / 2, top + n, width, 1);
     band(
         f,
         row(0),
         "▟▛ termbf",
-        if wide { "Brainf*ck visualizer" } else { "" },
+        if width >= 36 {
+            "Brainf*ck visualizer"
+        } else {
+            ""
+        },
     );
-    if wide {
-        f.render_widget(Line::from(" SAMPLES").fg(MUTED), row(5));
+    let first_file = 1 + gap + files;
+    let first_sample = first_file + 2 + gap + samples;
+    if files > 0 {
+        f.render_widget(Line::from(" FILES").fg(MUTED).bold(), row(first_file - 1));
+    }
+    if samples > 0 {
+        f.render_widget(
+            Line::from(" SAMPLES").fg(MUTED).bold(),
+            row(first_sample - 1),
+        );
     }
     let entries = [("n", "New source"), ("o", "Open file")]
         .into_iter()
@@ -101,13 +117,8 @@ pub(super) fn startup(f: &mut Frame, selected: usize) {
                 .map(|(i, (name, _))| ((i + 1).to_string(), *name)),
         );
     for (i, (key, label)) in entries.enumerate() {
-        let offset = if !wide {
-            1
-        } else if i < 2 {
-            2
-        } else {
-            4
-        };
+        let offset = if i < 2 { first_file } else { first_sample - 2 };
+        let indent = if i >= 2 && samples == 0 { "   " } else { " " };
         let active = selected == i;
         let style = if active {
             Style::new().bg(PANEL).fg(MINT).bold()
@@ -117,7 +128,7 @@ pub(super) fn startup(f: &mut Frame, selected: usize) {
         let marker = if active { "›" } else { " " };
         f.render_widget(
             Line::from(vec![
-                format!(" {marker}  ").into(),
+                format!("{indent}{marker}  ").into(),
                 keys::key(key),
                 format!(" {label}").into(),
             ])
@@ -126,12 +137,9 @@ pub(super) fn startup(f: &mut Frame, selected: usize) {
         );
     }
     let choices = [
-        ("↑↓", if wide { "Select" } else { "" }),
+        ("↑↓", if width >= 32 { "Select" } else { "" }),
         ("Enter", "Open"),
         ("q", "Quit"),
     ];
-    f.render_widget(
-        keys::bar(width, &[], &choices),
-        row(if wide { 11 } else { 7 }),
-    );
+    f.render_widget(keys::bar(width, &[], &choices), row(height - 1));
 }

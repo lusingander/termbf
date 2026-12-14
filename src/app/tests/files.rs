@@ -222,3 +222,18 @@ fn a_failed_overwrite_can_be_retried_at_a_new_path() {
     assert_eq!(app.document.path, Some(dir.path().join("original.bf2")));
     assert!(!app.dirty());
 }
+
+#[test]
+fn startup_marks_the_selected_sample_even_without_section_headings() {
+    let mut app = start_menu();
+    press(&mut app, Down);
+    press(&mut app, Down);
+    for (width, height) in [(24, 8), (24, 9), (40, 10), (60, 18), (80, 24), (120, 40)] {
+        let menu = screen(&app, width, height);
+        assert_eq!(menu.matches('›').count(), 1);
+        assert!(menu.contains("›  1 termbf.bf"));
+        assert_eq!(menu.contains("FILES"), height >= 10);
+        assert_eq!(menu.contains("SAMPLES"), height >= 9);
+        assert!(menu.contains("q Quit"));
+    }
+}
