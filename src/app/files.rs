@@ -49,11 +49,7 @@ impl App {
     }
 
     fn save_to(&mut self, action: Action, path: PathBuf, overwrite: bool) {
-        if !overwrite && path.is_symlink() {
-            self.message = Some("Cannot replace a symbolic link".into());
-            return;
-        }
-        if !overwrite && path.exists() {
+        if !overwrite && (path.exists() || path.is_symlink()) {
             self.dialog = Some(Dialog::Overwrite(action, path));
             return;
         }
@@ -65,9 +61,7 @@ impl App {
             }
             Err(error) => {
                 self.message = Some(format!("Save failed: {error}"));
-                if self.document.path.is_none() {
-                    self.dialog = Some(Dialog::Path(action, path.to_string_lossy().into_owned()));
-                }
+                self.dialog = Some(Dialog::Path(action, path.to_string_lossy().into_owned()));
             }
         }
     }

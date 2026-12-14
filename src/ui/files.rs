@@ -12,9 +12,16 @@ pub(super) fn render(f: &mut Frame, app: &App) {
             Dialog::Path(Action::Open, path) => {
                 ("Open file", path.clone(), "Enter open  Esc cancel")
             }
-            Dialog::Path(_, path) => ("Save as", path.clone(), "Enter save  Esc cancel"),
-            Dialog::Overwrite(_, path) => (
-                "Overwrite file?",
+            Dialog::Path(Action::SaveAndQuit, path) => {
+                ("Save as and quit", path.clone(), "Enter save  Esc cancel")
+            }
+            Dialog::Path(Action::Save, path) => ("Save as", path.clone(), "Enter save  Esc cancel"),
+            Dialog::Overwrite(action, path) => (
+                if matches!(action, Action::SaveAndQuit) {
+                    "Overwrite and quit?"
+                } else {
+                    "Overwrite file?"
+                },
                 path.to_string_lossy()
                     .chars()
                     .filter(|c| !c.is_control())
@@ -42,16 +49,21 @@ pub(super) fn render(f: &mut Frame, app: &App) {
         f.buffer_mut().set_style(panel, Style::new().bg(PANEL));
         let row = |n| Rect::new(panel.x + 1, panel.y + n, panel.width - 2, 1);
         f.render_widget(Line::from(title).fg(MINT).bold(), row(0));
+        let room = usize::from(row(2).width) - 1;
+        let mut used = value.width();
         let mut tail = value.as_str();
-        let mut used = 0;
-        for (index, glyph) in value.grapheme_indices(true).rev() {
-            if used + glyph.width() >= usize::from(row(2).width) {
-                tail = &value[index + glyph.len()..];
-                break;
+        if used > room {
+            used = 1;
+            for (index, glyph) in value.grapheme_indices(true).rev() {
+                if used + glyph.width() > room {
+                    tail = &value[index + glyph.len()..];
+                    break;
+                }
+                used += glyph.width();
             }
-            used += glyph.width();
         }
-        f.render_widget(Line::from(tail).white(), row(2));
+        let prefix = if tail.len() == value.len() { "" } else { "…" };
+        f.render_widget(Line::from(format!("{prefix}{tail}")).white(), row(2));
         if matches!(dialog, Dialog::Path(..)) {
             f.set_cursor_position((row(2).x + used as u16, row(2).y));
         }

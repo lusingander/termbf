@@ -40,7 +40,7 @@ fn saving_a_draft_never_applies_it_or_rewinds_the_run() {
     press(&mut app, Char('q'));
     assert!(screen(&app, 24, 8).contains("Unsaved source"));
     press(&mut app, Char('s'));
-    assert!(screen(&app, 24, 8).contains("Overwrite file?"));
+    assert!(screen(&app, 24, 8).contains("Overwrite and quit?"));
     press(&mut app, Esc);
     assert!(!app.quit && app.dirty());
     assert_eq!(fs::read_to_string(&path).unwrap(), "[+.");
@@ -185,4 +185,23 @@ fn open_menu_recovers_from_a_missing_path_and_locates_parse_errors() {
     assert!(app.dirty());
     assert_eq!(fs::read_to_string(&path).unwrap(), "語]");
     assert_eq!(app.interpreter.program().source(), "語[]");
+}
+
+#[test]
+fn a_failed_overwrite_can_be_retried_at_a_new_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let old = dir.path().join("original.bf");
+    let mut app = test_app("+.");
+    app.document = Document::save(&old, "+.", false).unwrap();
+    fs::remove_file(&old).unwrap();
+    fs::create_dir(&old).unwrap();
+    ctrl(&mut app, 's');
+    press(&mut app, Char('y'));
+    assert!(screen(&app, 80, 24).contains("Save failed"));
+    assert_eq!(app.document.path.as_ref(), Some(&old));
+    press(&mut app, Char('2'));
+    press(&mut app, Enter);
+    assert!(old.is_dir());
+    assert_eq!(app.document.path, Some(dir.path().join("original.bf2")));
+    assert!(!app.dirty());
 }
