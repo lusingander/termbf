@@ -48,6 +48,37 @@ impl Brackets {
     }
 }
 
+// Reserve space for clipped ends and for the cursor just past the last glyph.
+// Keep the other end of a selection or bracket pair in view when it fits.
+fn window(body: &str, width: usize, cursor: usize, other: usize) -> (usize, usize) {
+    let mut left = cursor;
+    let mut right = cursor;
+    let mut remaining = width - usize::from(cursor == body.len());
+    // Include the cursor glyph and any selected text to its right first.
+    // Then fill leftwards and use spare space for the remaining suffix.
+    for limit in [other.max(cursor + 1), body.len()] {
+        for glyph in body[right..].graphemes(true) {
+            let size = display(glyph).width();
+            let markers = usize::from(left > 0) + usize::from(right + glyph.len() < body.len());
+            if right >= limit || size + markers > remaining {
+                break;
+            }
+            right += glyph.len();
+            remaining -= size;
+        }
+        for (index, glyph) in body[..left].grapheme_indices(true).rev() {
+            let size = display(glyph).width();
+            let markers = usize::from(index > 0) + usize::from(right < body.len());
+            if size + markers > remaining {
+                break;
+            }
+            left = index;
+            remaining -= size;
+        }
+    }
+    (left, right)
+}
+
 pub(super) fn render(f: &mut Frame, app: &App, draft: &Editor) {
     let area = f.area();
     let row = |y| Rect::new(0, y, area.width, 1);
@@ -56,7 +87,6 @@ pub(super) fn render(f: &mut Frame, app: &App, draft: &Editor) {
     let text = &draft.text;
     let line = text[..cursor].bytes().filter(|b| *b == b'\n').count();
     let prefix = text[..cursor].rsplit('\n').next().unwrap();
-    let col: usize = prefix.graphemes(true).map(|g| display(g).width()).sum();
     let width = usize::from(area.width);
     let title = match (source, width < 32) {
         (true, true) => "EDIT SRC",
@@ -88,7 +118,6 @@ pub(super) fn render(f: &mut Frame, app: &App, draft: &Editor) {
         .min(count.saturating_sub(height));
     let gutter = count.to_string().len();
     let width = area.width as usize - gutter - 3;
-    let scroll = (col + 2).saturating_sub(width);
     let brackets = source.then(|| Brackets::scan(text, cursor));
     let selection = draft.selected();
     let mut offset = 0;
@@ -101,25 +130,40 @@ pub(super) fn render(f: &mut Frame, app: &App, draft: &Editor) {
         let y = (1 + i - top) as u16;
         let label = format!(" {:>gutter$}  ", i + 1);
         let mut spans = vec![Span::styled(label, if i == line { MINT } else { MUTED })];
-        let mut x = 0;
-        let mut skipped = 0;
         let body = if i + 1 < count {
             raw.strip_suffix('\r').unwrap_or(raw)
         } else {
             raw
         };
-        for (byte, glyph) in body.grapheme_indices(true) {
+        let end = start + body.len();
+        let pair = brackets
+            .as_ref()
+            .and_then(|b| b.pair)
+            .map(|(a, b)| if cursor == a { b } else { a })
+            .filter(|p| (start..end).contains(p));
+        let anchor = if i == line {
+            cursor.min(end)
+        } else {
+            pair.unwrap_or_else(|| {
+                if !selection.is_empty() && (start..end).contains(&selection.start) {
+                    selection.start
+                } else {
+                    start
+                }
+            })
+        };
+        let other = pair.map_or(selection.end.clamp(start, end), |p| p + 1);
+        let (left, right) = window(body, width, anchor - start, other - start);
+        if left > 0 {
+            spans.push(Span::styled("…", MUTED));
+        }
+        let mut x = gutter + 3 + usize::from(left > 0);
+        for (byte, glyph) in body[left..right].grapheme_indices(true) {
             let glyph = display(glyph);
-            let left = x;
-            x += glyph.width();
-            if left < scroll {
-                skipped = x;
-                continue;
+            let index = start + left + byte;
+            if index < cursor {
+                x += glyph.width();
             }
-            if x - skipped > width {
-                break;
-            }
-            let index = start + byte;
             let mut style = brackets
                 .as_ref()
                 .map_or(Style::new(), |b| b.style(index, glyph));
@@ -128,11 +172,13 @@ pub(super) fn render(f: &mut Frame, app: &App, draft: &Editor) {
             }
             spans.push(Span::styled(glyph, style));
         }
-        if selection.contains(&(start + body.len())) {
+        if right < body.len() {
+            spans.push(Span::styled("…", MUTED));
+        } else if selection.contains(&end) {
             spans.push(Span::raw(" ").on_blue());
         }
         if i == line && !draft.confirm && app.dialog.is_none() {
-            f.set_cursor_position(((gutter + 3 + col - skipped) as u16, y));
+            f.set_cursor_position((x as u16, y));
         }
         f.render_widget(Line::from(spans), row(y));
     }
@@ -221,6 +267,55 @@ mod tests {
     use super::*;
     use crate::{interpreter::Interpreter, program::Program};
     use ratatui::{Terminal, backend::TestBackend};
+
+    #[test]
+    fn clipping_keeps_the_cursor_pair_and_selected_graphemes_visible() {
+        use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        let vm = Interpreter::new(Program::parse(String::new()).unwrap(), b"", 1, false).unwrap();
+        let mut app = App::new(vm, false);
+        let prefix = "あ".repeat(20);
+        let text = format!("{prefix}[👩‍💻é+++++]{prefix}");
+        let mut draft = Editor::new(Target::Source, text.clone());
+        draft.seek(prefix.len());
+        app.editor = Some(draft);
+        let mut terminal = Terminal::new(TestBackend::new(24, 8)).unwrap();
+        let mut draw = |app: &App| {
+            terminal.draw(|f| crate::ui::render(f, app)).unwrap();
+            let backend = terminal.backend();
+            (backend.buffer().clone(), backend.cursor_position())
+        };
+        let (buf, cursor) = draw(&app);
+        assert_eq!(buf[cursor].symbol(), "[");
+        assert_eq!(buf[cursor].bg, Color::Yellow);
+        assert!(
+            buf.content()
+                .iter()
+                .any(|c| c.symbol() == "]" && c.bg == Color::Yellow)
+        );
+        assert_eq!((4..24).filter(|&x| buf[(x, 1)].symbol() == "…").count(), 2);
+        let draft = app.editor.as_mut().unwrap();
+        draft.seek(prefix.len() + 1);
+        for _ in 0..2 {
+            draft.key(
+                KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT),
+                &mut String::new(),
+            );
+        }
+        let (buf, cursor) = draw(&app);
+        assert_eq!(buf[cursor].symbol(), "+");
+        for glyph in ["👩‍💻", "é"] {
+            assert!(
+                buf.content()
+                    .iter()
+                    .any(|c| c.symbol() == glyph && c.bg == Color::Blue)
+            );
+        }
+        app.editor.as_mut().unwrap().seek(text.len());
+        let (buf, cursor) = draw(&app);
+        assert_eq!(buf[cursor].symbol(), " ");
+        assert_eq!(buf[(4, 1)].symbol(), "…");
+        assert!(cursor.x < 24);
+    }
 
     #[test]
     fn source_marks_nested_pairs_and_unmatched_brackets_across_lines() {
