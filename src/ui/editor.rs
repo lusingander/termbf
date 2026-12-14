@@ -52,29 +52,33 @@ pub(super) fn render(f: &mut Frame, app: &App, draft: &Editor) {
     let area = f.area();
     let row = |y| Rect::new(0, y, area.width, 1);
     let source = draft.target == Target::Source;
-    let title = if source { "EDIT SOURCE" } else { "EDIT INPUT" };
     let cursor = draft.cursor();
     let text = &draft.text;
     let line = text[..cursor].bytes().filter(|b| *b == b'\n').count();
     let prefix = text[..cursor].rsplit('\n').next().unwrap();
     let col: usize = prefix.graphemes(true).map(|g| display(g).width()).sum();
-    let location = if area.width >= 40 {
-        format!("{}:{}", line + 1, prefix.chars().count() + 1)
-    } else {
-        String::new()
+    let width = usize::from(area.width);
+    let title = match (source, width < 32) {
+        (true, true) => "EDIT SRC",
+        (false, true) => "EDIT IN",
+        (true, false) => "EDIT SOURCE",
+        (false, false) => "EDIT INPUT",
     };
-    let mut heading = format!("{title}   draft");
-    if source && app.dirty() {
-        heading.push_str(" *");
-    }
-    if source
-        && heading.width() + app.document.name.width() + location.width() + 6
-            <= usize::from(area.width)
-    {
-        heading.push_str("   ");
-        heading.push_str(&app.document.name);
-    }
-    band(f, row(0), &heading, &location);
+    let marker = if source && app.dirty() { "*" } else { "" };
+    let room = width - title.len() - marker.len() - 4;
+    let location = format!("{}:{}", line + 1, prefix.chars().count() + 1);
+    let stats = if location.len() + 7 <= room {
+        format!("draft  {location}")
+    } else {
+        name_tail(&location, room)
+    };
+    let name = name_tail(&app.document.name, room.saturating_sub(stats.width() + 2));
+    let heading = if name.is_empty() {
+        format!("{title}{marker}")
+    } else {
+        format!("{title}  {name}{marker}")
+    };
+    band(f, row(0), &heading, &stats);
 
     let divider = area.height - (area.height / 3).clamp(3, 8);
     let height = usize::from(divider - 1);
@@ -204,8 +208,12 @@ fn previous_run(f: &mut Frame, app: &App, divider: u16, bottom: u16) {
     );
     let rows = bottom - y - 1;
     for (n, value) in app.output.lines(vm.output(), rows).into_iter().enumerate() {
-        f.render_widget(Line::from(value).fg(MINT), row(y + 1 + n as u16));
+        f.render_widget(Line::from(value).fg(MUTED), row(y + 1 + n as u16));
     }
+    f.buffer_mut().set_style(
+        Rect::new(0, divider + 1, area.width, bottom - divider - 1),
+        Style::new().dim().not_bold(),
+    );
 }
 
 #[cfg(test)]

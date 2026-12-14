@@ -14,6 +14,23 @@ fn enter_path(app: &mut App, path: &Path) {
 }
 
 #[test]
+fn editor_header_keeps_the_filename_tail_and_draft_location() {
+    let mut app = test_app("+.");
+    press(&mut app, Char('e'));
+    press(&mut app, Char('['));
+    app.document.name = format!("{}例.bf", "長".repeat(50));
+    for width in [24, 40, 60, 80, 120] {
+        let heading = header(&app, width);
+        assert!(heading.ends_with("draft  1:2 "));
+        assert!(heading.contains('*'));
+        if width >= 40 {
+            assert!(heading.contains("EDIT SOURCE  …"));
+            assert!(heading.replace(' ', "").contains("例.bf*"));
+        }
+    }
+}
+
+#[test]
 fn saving_a_draft_never_applies_it_or_rewinds_the_run() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ソース.bf");
@@ -22,7 +39,6 @@ fn saving_a_draft_never_applies_it_or_rewinds_the_run() {
     press(&mut app, Right);
     press(&mut app, Char('e'));
     press(&mut app, Char('['));
-    assert!(screen(&app, 80, 24).contains("draft *"));
     ctrl(&mut app, 's');
     enter_path(&mut app, &path);
     assert_eq!(fs::read_to_string(&path).unwrap(), "[+.");
