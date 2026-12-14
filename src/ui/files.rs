@@ -143,7 +143,7 @@ pub(super) fn startup(f: &mut Frame, selected: usize) {
         );
     }
     let choices = [
-        ("↑↓", if width >= 32 { "Select" } else { "" }),
+        ("jk", if width >= 32 { "Select" } else { "" }),
         ("Enter", "Open"),
         ("q", "Quit"),
     ];

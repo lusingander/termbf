@@ -63,7 +63,7 @@ mod tests {
         assert_eq!(
             bar(
                 24,
-                &[("Space", "Play"), ("←→", "Step")],
+                &[("Space", "Play"), ("hl", "Step")],
                 &[("?", "Help"), ("q", "")]
             )
             .to_string(),

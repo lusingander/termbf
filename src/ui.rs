@@ -397,10 +397,10 @@ fn hints(app: &App, output: Rect) -> Line<'static> {
     let can_step = !matches!(app.state, State::Done | State::Error(_));
     if width >= 40 || error {
         if has_steps || can_step {
-            actions.push(("←", "Back"));
+            actions.push(("h", "Back"));
         }
         if can_step {
-            actions.push(("→", "Step"));
+            actions.push(("l", "Step"));
         }
     }
     if width < 60 {
@@ -416,7 +416,7 @@ fn hints(app: &App, output: Rect) -> Line<'static> {
         return keys::bar(width, &[], &actions);
     }
 
-    actions.push(("↑↓", "Speed"));
+    actions.push(("jk", "Speed"));
     if width >= 80 && !error {
         actions.push(("r", "Reset"));
     }

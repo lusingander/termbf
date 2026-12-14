@@ -21,8 +21,8 @@ fn shortcuts(app: &App) -> [(&'static str, &'static str); 16] {
     };
     [
         ("Space", play),
-        ("← / →", "Back / step"),
-        ("↑ / ↓", "Change speed"),
+        ("h / l", "Back / step"),
+        ("j / k", "Slower/faster"),
         ("r", "Reset"),
         ("m", view),
         ("v", "HEX DEC ASCII"),
@@ -88,7 +88,7 @@ pub(super) fn render(f: &mut Frame, app: &App, offset: usize) {
         );
     }
     let scroll: &[keys::Hint] = if max_scroll(app, height) > 0 {
-        &[("↑↓", "Scroll")]
+        &[("jk", "Scroll")]
     } else {
         &[]
     };

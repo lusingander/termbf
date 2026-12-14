@@ -312,6 +312,18 @@ impl App {
             }
             return;
         }
+        let key = if self.editor.is_none() && key.modifiers.is_empty() {
+            let code = match key.code {
+                KeyCode::Char('h') => KeyCode::Left,
+                KeyCode::Char('j') => KeyCode::Down,
+                KeyCode::Char('k') => KeyCode::Up,
+                KeyCode::Char('l') => KeyCode::Right,
+                code => code,
+            };
+            KeyEvent { code, ..key }
+        } else {
+            key
+        };
         if let Some(selected) = self.startup {
             return self.startup_key(key, selected);
         }
@@ -333,19 +345,26 @@ impl App {
         }
 
         if let Some(offset) = self.help_scroll {
-            let last = ui::help::max_scroll(self, self.size.height);
-            self.help_scroll = match key {
-                key_code!(KeyCode::Esc) | key_code_char!('?') => None,
-                key_code!(KeyCode::Up) => Some(offset.min(last).saturating_sub(1)),
-                key_code!(KeyCode::Down) => Some((offset + 1).min(last)),
-                key_code_char!('c', Ctrl) => {
-                    self.request_quit();
-                    None
-                }
-                _ => Some(offset),
-            };
-            return;
+            return self.help_key(key, offset);
         }
+        self.playback_key(key);
+    }
+
+    fn help_key(&mut self, key: KeyEvent, offset: usize) {
+        let last = ui::help::max_scroll(self, self.size.height);
+        self.help_scroll = match key {
+            key_code!(KeyCode::Esc) | key_code_char!('?') => None,
+            key_code!(KeyCode::Up) => Some(offset.min(last).saturating_sub(1)),
+            key_code!(KeyCode::Down) => Some((offset + 1).min(last)),
+            key_code_char!('c', Ctrl) => {
+                self.request_quit();
+                None
+            }
+            _ => Some(offset),
+        };
+    }
+
+    fn playback_key(&mut self, key: KeyEvent) {
         self.rewind_notice = None;
         self.motion.interrupt();
         match key {

@@ -16,7 +16,7 @@ $ cargo install termbf
 
 ## Try the demo
 
-From a checkout, run `cargo run --locked` and press `1` to open the bundled `termbf.bf`. Press Space to play, then Up twice to fast-forward. Press Space again to pause and use Left and Right to inspect individual steps. Press `m` to compare the trace with the same cells in Bits view.
+From a checkout, run `cargo run --locked` and press `1` to open the bundled `termbf.bf`. Press Space to play, then `k` twice to fast-forward. Press Space again to pause and use `h` and `l` to inspect individual steps. Press `m` to compare the trace with the same cells in Bits view.
 
 Use a terminal at least 80 columns wide and 24 rows tall to see the trace and large output letters together. The minimum is 24×8. Set `NO_COLOR=1` for monochrome highlights.
 
@@ -40,11 +40,11 @@ Input is UTF-8. Each comma reads one byte (zero at EOF). Each dot writes one byt
 Moving off the tape or writing more than 16 MiB of output stops execution.
 ```
 
-Run `termbf` in a terminal to choose a program with Up, Down, and Enter. Press `n` to start a new source or `o` to enter a UTF-8 file path. Press `1` through `4` to try `termbf.bf`, `hello.bf`, `hello2.bf`, or `echo.bf`. To skip the menu, run `termbf --source path/to/program.bf`.
+Run `termbf` in a terminal to choose a program with `j` / `k` or the arrow keys and Enter. Press `n` to start a new source or `o` to enter a UTF-8 file path. Press `1` through `4` to try `termbf.bf`, `hello.bf`, `hello2.bf`, or `echo.bf`. To skip the menu, run `termbf --source path/to/program.bf`.
 
 ## Playback
 
-Press Space to play, pause, or replay a finished program. Right and Left pause playback and step forward or back one instruction. Left can undo up to 10,000 successful instructions, including after completion or a runtime error. Up and Down select 4, 16 (default), 48, or 160 instructions per second. Press `r` to reset, Esc to pause, and `q` or Ctrl+C to quit.
+Press Space to play, pause, or replay a finished program. Press `h` (Left) to pause and step back, or `l` (Right) to pause and step forward. You can undo up to 10,000 successful instructions, including after completion or a runtime error. Use `j` (Down) to slow down and `k` (Up) to speed up. The available rates are 4, 16 (default), 48, or 160 instructions per second. Press `r` to reset, Esc to pause, and `q` or Ctrl+C to quit.
 
 The highlighted instruction is the first command before playback, the last executed command during playback, or the failing command on error. The tape shows decimal addresses. Press `v` to cycle values through hexadecimal, decimal, and ASCII. ASCII shows a space as `SP` and nonprinting bytes as `.`. The detail row keeps the hexadecimal value and the last operation visible.
 
@@ -60,7 +60,7 @@ Press `m` to cycle through five memory views without interrupting playback.
 
 Heatmap shows the address range and cells per bin. For example, `46-47 cells/bin` means each bin covers 46 or 47 consecutive addresses. If there is too little room for a visualization, the tape remains visible.
 
-Press `f` to toggle focus mode. Esc leaves focus mode without interrupting playback. Press `?` to pause and view keyboard shortcuts. Use Up and Down to scroll through help on small screens. Esc closes help and leaves playback paused.
+Press `f` to toggle focus mode. Esc leaves focus mode without interrupting playback. Press `?` to pause and view keyboard shortcuts. Use `j` / `k` or Down / Up to scroll through help on small screens. Esc closes help and leaves playback paused.
 
 Use Page Up and Page Down to review output. End follows the latest output again. If the terminal shrinks below 24 columns or 8 rows, playback pauses. Enlarge it and press Space to resume.
 

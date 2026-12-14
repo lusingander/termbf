@@ -85,22 +85,22 @@ fn playback_shortcuts_follow_width_and_state() {
     let mut app = test_app("+");
     for (w, h, expected) in [
         (24, 8, "Space Play ? Help q"),
-        (40, 10, "Space Play ← Back → Step ? Help q"),
-        (60, 18, "Space Play ← Back → Step ↑↓ Speed m View ? Help"),
+        (40, 10, "Space Play h Back l Step ? Help q"),
+        (60, 18, "Space Play h Back l Step jk Speed m View ? Help"),
         (
             80,
             24,
-            "Space Play ← Back → Step ↑↓ Speed r Reset m View f Focus ? Help",
+            "Space Play h Back l Step jk Speed r Reset m View f Focus ? Help",
         ),
         (
             100,
             24,
-            "Space Play ← Back → Step ↑↓ Speed r Reset m View e Edit i Input f Focus ? Help q Quit",
+            "Space Play h Back l Step jk Speed r Reset m View e Edit i Input f Focus ? Help q Quit",
         ),
         (
             120,
             40,
-            "Space Play ← Back → Step ↑↓ Speed r Reset m View e Edit i Input f Focus v Value ? Help q Quit",
+            "Space Play h Back l Step jk Speed r Reset m View e Edit i Input f Focus v Value ? Help q Quit",
         ),
     ] {
         assert_eq!(
@@ -413,7 +413,7 @@ fn compact_errors_keep_the_position_cause_and_recovery_keys() {
         assert_eq!(header(&app, 24).trim(), expected);
         let keys = footer(&app, 24, 8);
         assert!(keys.contains("r Reset"));
-        assert_eq!(keys.contains("← Back"), source == "+>");
+        assert_eq!(keys.contains("h Back"), source == "+>");
         assert!(!keys.contains("Space"));
         press(&mut app, KeyCode::Char('r'));
         assert!(header(&app, 24).contains("READY"));
@@ -1027,12 +1027,12 @@ fn help_pauses_captures_keys_and_closes_before_focus() {
 #[test]
 fn view_shortcuts_are_literal_input_while_editing() {
     let mut app = test_app(",.");
-    for ch in "imvf?".chars() {
+    for ch in "imvf?hjkl".chars() {
         press(&mut app, KeyCode::Char(ch));
     }
     press(&mut app, KeyCode::Esc);
     press(&mut app, KeyCode::Char('a'));
-    assert_eq!(app.interpreter.unread_input(), b"mvf?");
+    assert_eq!(app.interpreter.unread_input(), b"mvf?hjkl");
     assert_eq!(app.view, View::Trace);
     assert_eq!(app.value_format, ValueFormat::Hex);
     assert!(!app.focus && app.help_scroll.is_none());
@@ -1389,7 +1389,7 @@ fn help_keeps_actions_aligned_when_scrolling_to_the_longest_key() {
             text[..text.find(label).unwrap()].chars().count() % usize::from(width)
         };
         let first = screen(&app, width, height);
-        let x = column(&first, "Change speed");
+        let x = column(&first, "Slower/faster");
         assert_eq!(column(&first, "HEX DEC ASCII"), x);
         for _ in 0..20 {
             press(&mut app, KeyCode::Down);
@@ -1460,4 +1460,33 @@ fn changing_views_during_output_rewinds_to_the_same_settled_frame() {
             assert_eq!(draw(&app), before);
         }
     }
+}
+
+#[test]
+fn hjkl_follow_the_active_screen() {
+    use KeyCode::Char;
+    let mut app = test_app("++");
+    app.startup = Some(0);
+    press(&mut app, Char('j'));
+    assert_eq!(app.startup, Some(1));
+    press(&mut app, Char('k'));
+    assert_eq!(app.startup, Some(0));
+    app.startup = None;
+    press(&mut app, Char(' '));
+    press(&mut app, Char('l'));
+    assert_eq!(app.state, State::Paused);
+    assert_eq!(app.interpreter.total_step_count(), 1);
+    press(&mut app, Char('h'));
+    assert_eq!(app.state, State::Ready);
+    press(&mut app, Char('j'));
+    assert_eq!(app.speed.rate(), 4);
+    press(&mut app, Char('k'));
+    assert_eq!(app.speed.rate(), 16);
+    app.resize(Size::new(24, 8));
+    press(&mut app, Char('?'));
+    press(&mut app, Char('j'));
+    assert_eq!(app.help_scroll, Some(1));
+    press(&mut app, Char('k'));
+    assert_eq!(app.help_scroll, Some(0));
+    assert_eq!(app.speed.rate(), 16);
 }
