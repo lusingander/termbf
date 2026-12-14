@@ -845,7 +845,7 @@ fn view_shortcuts_are_literal_input_while_editing() {
 }
 
 #[test]
-fn bits_and_tape_agree_at_step_579_in_both_layouts() {
+fn all_views_agree_at_step_579_across_terminal_sizes() {
     let program = Program::parse(include_str!("../../bf/termbf.bf").into()).unwrap();
     let mut app = App::new(
         Interpreter::new(program, b"", DEFAULT_CELLS, false).unwrap(),
@@ -886,9 +886,50 @@ fn bits_and_tape_agree_at_step_579_in_both_layouts() {
             assert!(screen(&app, width, height).contains("@02  0x27"));
             press(&mut app, KeyCode::Char('v'));
         }
-        for _ in 0..4 {
+        for (view, title) in [
+            (View::Tape, "TAPE"),
+            (View::Heatmap, "HEATMAP"),
+            (View::Bars, "BARS"),
+        ] {
             press(&mut app, KeyCode::Char('m'));
+            assert_eq!(app.view, view);
+            let text = screen(&app, width, height);
+            assert!(text.contains(title));
+            assert!(text.contains("@02  0x27"));
+            terminal.draw(|f| ui::render(f, &app)).unwrap();
+            let buf = terminal.backend().buffer();
+            let tape = (0..height)
+                .find(|&y| buf[(x, y)].bg == ratatui::style::Color::Yellow)
+                .unwrap();
+            assert_eq!(buf[(x - 1, tape + 1)].symbol(), "2");
+            assert_eq!(buf[(x, tape + 1)].symbol(), "7");
+            match view {
+                View::Heatmap => {
+                    assert!(text.contains("64 steps 0-29999"));
+                    assert!(text.contains("cells/bin ◆64 hits"));
+                    if width == 80 {
+                        assert!(text.contains("46-47 cells/bin"));
+                        assert_eq!(buf[(0, 5)].symbol(), "◆");
+                    }
+                }
+                View::Bars => {
+                    let bars: String = (0..tape)
+                        .map(|y| buf[(x, y)].symbol())
+                        .filter(|s| "▁▂▃▄▅▆▇█".contains(s))
+                        .collect();
+                    assert_eq!(
+                        bars,
+                        match width {
+                            60 => "▁█",
+                            80 => "▂█",
+                            _ => "▇██",
+                        }
+                    );
+                }
+                _ => {}
+            }
         }
+        press(&mut app, KeyCode::Char('m'));
         assert_eq!(screen(&app, width, height), trace);
         assert!(app.recent().eq(&history));
     }
@@ -933,4 +974,39 @@ fn heatmap_tracks_destinations_through_rewind_resize_and_reset() {
     assert!(compact.contains("1 cell/bin"));
     press(&mut app, KeyCode::Char('r'));
     assert!(screen(&app, 24, 18).contains("0 steps 0-2 ◆0"));
+}
+
+#[test]
+fn additional_views_follow_the_last_cell_and_undo_in_focus_mode() {
+    let program = Program::parse(">".repeat(16) + "-+").unwrap();
+    let mut app = App::new(Interpreter::new(program, b"", 17, false).unwrap(), false);
+    for _ in 0..17 {
+        press(&mut app, KeyCode::Right);
+    }
+    press(&mut app, KeyCode::Char('f'));
+    press(&mut app, KeyCode::Char('a'));
+    for view in [View::Tape, View::Heatmap, View::Bars] {
+        app.view = view;
+        for (width, height) in [(24, 8), (36, 15), (80, 24), (120, 40)] {
+            app.resize(Size::new(width, height));
+            let before = screen(&app, width, height);
+            assert!(before.contains("FF"));
+            if width >= 36 {
+                assert!(before.contains("@16  0xFF"));
+            }
+            press(&mut app, KeyCode::Right);
+            let wrapped = screen(&app, width, height);
+            if width >= 36 {
+                assert!(wrapped.contains("@16  0x00"));
+            }
+            if view == View::Bars {
+                assert!(!wrapped.contains('█'));
+                if width >= 36 {
+                    assert!(before.contains('█'));
+                }
+            }
+            press(&mut app, KeyCode::Left);
+            assert_eq!(screen(&app, width, height), before);
+        }
+    }
 }
