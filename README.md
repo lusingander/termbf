@@ -17,10 +17,10 @@ $ cargo install termbf
 ```
 termbf - Terminal Brainf*ck visualizer
 
-Usage: termbf [OPTIONS] --source <FILE>
+Usage: termbf [OPTIONS]
 
 Options:
-  -s, --source <FILE>  brainf*ck source code file
+  -s, --source <FILE>  Open a source file instead of the start menu
       --cells <CELLS>  Number of tape cells (1..=16777216) [default: 30000]
       --strict         Stop on cell overflow or underflow instead of wrapping
       --no-motion      Start with animations disabled
@@ -30,6 +30,8 @@ Options:
 Input is UTF-8. Each comma reads one byte (zero at EOF). Each dot writes one byte.
 Moving off the tape or writing more than 16 MiB of output stops execution.
 ```
+
+Run `termbf` in a terminal to choose a program with Up, Down, and Enter. Press `n` to start a new source or `o` to enter a UTF-8 file path. Press `1` through `4` to try `termbf.bf`, `hello.bf`, `hello2.bf`, or `echo.bf`. To skip the menu, run `termbf --source path/to/program.bf`.
 
 ## Playback
 
@@ -64,7 +66,16 @@ Press `e` to edit the source or `i` to edit the full input, including bytes alre
 - Ctrl+Z undoes an edit and Ctrl+Y redoes it. Place the cursor on a bracket to highlight its partner. Red marks unmatched brackets.
 - Press Esc, then `a` to apply, `d` to discard, or `c` to continue editing. Ctrl+Enter applies directly on terminals that distinguish it from Enter. Unchanged drafts close immediately.
 
-Applying a change restarts the program from the beginning and clears output and step history. **Changes stay in memory and are lost on exit.** Discarding a draft preserves the stopped run. If parsing fails, the cursor moves to the error and the previous run stays intact. Opening an invalid source file in an interactive terminal starts the editor. Discarding that initial draft quits.
+Applying a change restarts the program from the beginning and clears output and step history. Applying leaves the file unchanged. Discarding a draft preserves the stopped run. If parsing fails, the cursor moves to the error and the previous run stays intact. Opening an invalid source file in an interactive terminal starts the editor. Discarding that initial draft quits.
+
+## Saving and reloading
+
+Press **Ctrl+S** during playback or source editing to save. The editor saves the draft exactly as written, even if it has unmatched brackets. Playback saves the applied source. Saving pauses execution and keeps the current tape, output, and history. Input is separate and stays in memory.
+
+- New programs and bundled samples prompt for a path on first save. Type or paste a path and press Enter. Confirm an overwrite with `y` or cancel with Esc. If saving fails, edit the path and retry.
+- `*` marks differences from the last opened or saved source. A saved draft still needs to be applied before it runs.
+- **Ctrl+R** reloads the file from disk and resets execution. If a draft is open or the source has unsaved changes, press `d` to discard and reload or Esc to cancel. Read and parse failures leave your work intact.
+- When quitting with unsaved source, press `s` to save and quit, `d` to discard, or Esc to stay.
 
 ## Brainf\*ck interpreter specification
 
