@@ -1,0 +1,16 @@
+[book]
+authors = ["Kyosuke Fujimoto"]
+language = "en"
+src = "src"
+title = "termbf"
+description = "termbf Documentation"
+
+[build]
+create-missing = false
+
+[output.html]
+git-repository-url = "https://github.com/lusingander/termbf"
+site-url = "/termbf/"
+default-theme = "rust"
+sidebar-header-nav = false
+smart-punctuation = false
