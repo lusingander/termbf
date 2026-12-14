@@ -1,29 +1,31 @@
-Set Shell zsh
-
+# From the repository root: cargo build --locked && vhs img/demo.tape
 Output ./img/demo.gif
 
-Set FontSize 15
-Set Width 1000
-Set Height 600
-Set Padding 15
+Set Shell zsh
+Set FontSize 18
+Set Width 940
+Set Height 712
+Set Padding 16
 Set WindowBar Colorful
-Set BorderRadius 20
+Set BorderRadius 16
+Set Framerate 24
 
 Hide
-
-Type@10ms "cargo run -- --source ./bf/termbf.bf"
+Type@10ms "env -u NO_COLOR ./target/debug/termbf --source bf/termbf.bf"
 Enter
 Sleep 1s
 
-Tab 5
-Enter 660
-Tab 1
-Type "j"
-Tab 4
-
+# Seek by instruction count so recording starts on the same loop every time.
+Right@5ms 579
+Sleep 1s
 Show
 
-Sleep 500ms
+Sleep 800ms
 Space
-Sleep 18s
-
+# Follow the loop exit and the first six output bytes at 16 instructions/s.
+Sleep 11s
+Up
+# Finish at 48 instructions/s and hold the complete output.
+Sleep 6500ms
+Hide
+Type "q"
