@@ -473,8 +473,11 @@ fn follows_executed_instructions_and_prioritizes_the_error_on_long_lines() {
         ] {
             terminal.draw(|frame| ui::render(frame, &app)).unwrap();
             let cells = terminal.backend().buffer().content();
-            assert!(cells.iter().any(|c| c.symbol() == symbol && c.bg == color));
-            assert_eq!(cells.iter().filter(|c| c.symbol() == "…").count(), 2);
+            let row = cells
+                .chunks(usize::from(width))
+                .find(|row| row.iter().any(|c| c.symbol() == symbol && c.bg == color))
+                .expect("highlighted instruction");
+            assert_eq!(row.iter().filter(|c| c.symbol() == "…").count(), 2);
             press(&mut app, KeyCode::Right);
         }
     }
@@ -1341,4 +1344,37 @@ fn compact_playback_keeps_original_line_numbers_and_comments() {
     assert!(compact.contains("›5  +"));
     press(&mut app, KeyCode::Char('e'));
     assert!(screen(&app, 80, 24).contains(" 4  "));
+}
+
+#[test]
+fn first_output_and_rewind_keep_the_tape_and_output_in_place() {
+    let program = Program::parse(include_str!("../../bf/termbf.bf").into()).unwrap();
+    let mut app = App::new(
+        Interpreter::new(program, b"", DEFAULT_CELLS, false).unwrap(),
+        false,
+    );
+    for _ in 0..714 {
+        app.advance(State::Paused);
+    }
+    for (width, height) in [(24, 8), (40, 10), (60, 18), (80, 24), (120, 40)] {
+        app.resize(Size::new(width, height));
+        let draw = |app: &App| screen(app, width, height);
+        let waiting = "Waiting for output…";
+        let before = draw(&app);
+        assert!(before.contains(waiting));
+        press(&mut app, KeyCode::Char('f'));
+        assert!(!draw(&app).contains(waiting));
+        press(&mut app, KeyCode::Char('f'));
+        press(&mut app, KeyCode::Right);
+        let after = draw(&app);
+        assert!(!after.contains(waiting));
+        let position = |text: &str, label: &str| text[..text.find(label).unwrap()].chars().count();
+        for label in ["74", "OUTPUT"] {
+            assert_eq!(position(&before, label), position(&after, label));
+        }
+        assert_eq!(after.chars().nth(position(&before, waiting)), Some('t'));
+        press(&mut app, KeyCode::Left);
+        app.motion.elapse(Duration::from_millis(200));
+        assert_eq!(draw(&app), before);
+    }
 }

@@ -236,6 +236,9 @@ fn render_content(f: &mut Frame, app: &App) {
         }
         f.render_widget(Line::from(text).fg(MINT), row);
     }
+    if vm.output().is_empty() && !app.focus {
+        f.render_widget(Line::from(" Waiting for output…").fg(MUTED), parts.output);
+    }
     glow::transfers(f.buffer_mut(), &parts, app, glyph, tail);
     glow::transition(f.buffer_mut(), &parts, app);
     if parts.debug.height > 0 {
