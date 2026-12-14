@@ -7,7 +7,32 @@ const MAX_CELLS: usize = 16 * 1024 * 1024;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RuntimeError {
     pub position: Position,
-    pub message: &'static str,
+    pub kind: RuntimeErrorKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RuntimeErrorKind {
+    StepOverflow,
+    CellOverflow,
+    CellUnderflow,
+    RightBound,
+    LeftBound,
+    OutputLimit,
+    OutputAllocation,
+}
+
+impl std::fmt::Display for RuntimeErrorKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::StepOverflow => "step counter overflow",
+            Self::CellOverflow => "cell overflow",
+            Self::CellUnderflow => "cell underflow",
+            Self::RightBound => "past right end of tape",
+            Self::LeftBound => "past left end of tape",
+            Self::OutputLimit => "output limit reached (16 MiB)",
+            Self::OutputAllocation => "cannot allocate output",
+        })
+    }
 }
 
 impl std::fmt::Display for RuntimeError {
@@ -17,7 +42,7 @@ impl std::fmt::Display for RuntimeError {
             "{}:{}: {}",
             self.position.line + 1,
             self.position.column + 1,
-            self.message
+            self.kind
         )
     }
 }
@@ -175,20 +200,24 @@ impl Interpreter {
         let Some(instruction) = self.program.instructions.get(self.cur) else {
             return Ok(None);
         };
-        let error = |message| RuntimeError {
+        let error = |kind| RuntimeError {
             position: instruction.position,
-            message,
+            kind,
         };
         let steps = self
             .step_count
             .checked_add(1)
-            .ok_or_else(|| error("step counter overflow"))?;
+            .ok_or_else(|| error(RuntimeErrorKind::StepOverflow))?;
         let before = self.memory[self.ptr];
         let mut ptr_after = self.ptr;
         let mut pc_after = self.cur + 1;
         let change = match instruction.op {
-            Op::Plus if self.strict && before == u8::MAX => return Err(error("cell overflow")),
-            Op::Minus if self.strict && before == 0 => return Err(error("cell underflow")),
+            Op::Plus if self.strict && before == u8::MAX => {
+                return Err(error(RuntimeErrorKind::CellOverflow));
+            }
+            Op::Minus if self.strict && before == 0 => {
+                return Err(error(RuntimeErrorKind::CellUnderflow));
+            }
             Op::Plus => Change::Write {
                 before,
                 after: before.wrapping_add(1),
@@ -198,9 +227,9 @@ impl Interpreter {
                 after: before.wrapping_sub(1),
             },
             Op::Right if self.ptr == self.memory.len() - 1 => {
-                return Err(error("past right end of tape"));
+                return Err(error(RuntimeErrorKind::RightBound));
             }
-            Op::Left if self.ptr == 0 => return Err(error("past left end of tape")),
+            Op::Left if self.ptr == 0 => return Err(error(RuntimeErrorKind::LeftBound)),
             Op::Right => {
                 ptr_after += 1;
                 Change::Move
@@ -221,11 +250,11 @@ impl Interpreter {
             }
             Op::Output => {
                 if self.output.len() == MAX_OUTPUT {
-                    return Err(error("output limit reached (16 MiB)"));
+                    return Err(error(RuntimeErrorKind::OutputLimit));
                 }
                 self.output
                     .try_reserve(1)
-                    .map_err(|_| error("cannot allocate output"))?;
+                    .map_err(|_| error(RuntimeErrorKind::OutputAllocation))?;
                 Change::Output { byte: before }
             }
             Op::Input => {
@@ -286,7 +315,9 @@ mod tests {
             )
         };
         let before = state(vm);
-        assert_eq!(vm.step(), Err(RuntimeError { position, message }));
+        let error = vm.step().unwrap_err();
+        assert_eq!(error.position, position);
+        assert_eq!(error.kind.to_string(), message);
         assert_eq!(state(vm), before);
     }
 
