@@ -27,6 +27,11 @@ impl TapeWindow {
         Self { base, count, width }
     }
 
+    // Leave a gutter on each side of a Bits or Bars column.
+    pub fn column_radius(self) -> u16 {
+        (self.width / self.count).saturating_sub(3) as u16 / 2
+    }
+
     // Shared by the tape and any history projected above it.
     pub fn center(self, address: usize) -> Option<u16> {
         let i = address.checked_sub(self.base)?;

@@ -57,6 +57,7 @@ pub enum View {
     Bits,
     Tape,
     Heatmap,
+    Bars,
 }
 
 impl View {
@@ -65,7 +66,8 @@ impl View {
             Self::Trace => Self::Bits,
             Self::Bits => Self::Tape,
             Self::Tape => Self::Heatmap,
-            Self::Heatmap => Self::Trace,
+            Self::Heatmap => Self::Bars,
+            Self::Bars => Self::Trace,
         }
     }
 }

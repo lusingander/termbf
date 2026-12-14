@@ -886,7 +886,7 @@ fn bits_and_tape_agree_at_step_579_in_both_layouts() {
             assert!(screen(&app, width, height).contains("@02  0x27"));
             press(&mut app, KeyCode::Char('v'));
         }
-        for _ in 0..3 {
+        for _ in 0..4 {
             press(&mut app, KeyCode::Char('m'));
         }
         assert_eq!(screen(&app, width, height), trace);

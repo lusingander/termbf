@@ -13,6 +13,7 @@ fn shortcuts(app: &App) -> [(&'static str, &'static str); 15] {
     let view = match app.view.next() {
         View::Trace => "Show trace",
         View::Bits => "Show bits",
+        View::Bars => "Show bars",
         View::Heatmap => "Show heatmap",
         View::Tape => "Show tape",
     };

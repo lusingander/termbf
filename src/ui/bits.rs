@@ -10,7 +10,7 @@ pub(super) fn render(buf: &mut Buffer, area: Rect, window: TapeWindow, app: &App
     let packed = area.height < 8;
     let rows = if packed { 4 } else { 8 };
     let top = area.bottom() - rows - (area.height - rows) / 2;
-    let radius = (area.width / window.count as u16 - 3) / 2;
+    let radius = window.column_radius();
     for addr in window.base..window.base + window.count {
         let center = window.center(addr).unwrap();
         let value = app.interpreter.memory()[addr];
