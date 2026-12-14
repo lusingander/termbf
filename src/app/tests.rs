@@ -385,6 +385,17 @@ fn paging_pins_old_output_until_end_or_reset() {
 }
 
 #[test]
+fn source_shortcuts_drop_redo_before_clipping_it() {
+    let mut app = test_app("+");
+    press(&mut app, KeyCode::Char('e'));
+    let narrow = screen(&app, 60, 18);
+    assert!(narrow.contains("^Z Undo"));
+    assert!(!narrow.contains("^Y"));
+    assert!(screen(&app, 80, 24).contains("Ctrl+S Save"));
+    assert!(screen(&app, 120, 40).contains("Ctrl+Y Redo"));
+}
+
+#[test]
 fn tiny_and_compact_layouts_fit_even_while_editing() {
     let mut app = test_app(",.");
     press(&mut app, KeyCode::Char('i'));
@@ -408,12 +419,19 @@ fn tiny_and_compact_layouts_fit_even_while_editing() {
         if width >= 24 && height >= 8 {
             assert!(view.contains("EDIT"));
             assert!(view.contains("OUTPUT"));
-            assert!(view.contains("Esc menu"));
+            assert!(view.contains("Esc Menu"));
+            if width == 60 {
+                assert!(view.contains("^V Paste"));
+                assert!(!view.contains("^Y"));
+            } else if width >= 80 {
+                assert!(view.contains("Ctrl+V Paste"));
+            }
         } else if width > 0 && height > 0 {
             assert!(view.starts_with('r'));
         }
     }
     press(&mut app, KeyCode::Esc);
+    assert!(screen(&app, 24, 8).contains("a Apply d Drop c Edit"));
     press(&mut app, KeyCode::Char('a'));
     assert_eq!(app.interpreter.unread_input(), text.as_bytes());
 }
@@ -1099,7 +1117,7 @@ fn failed_apply_and_discard_keep_the_run_reversible() {
         for (w, h) in [(24, 8), (60, 18), (80, 24), (120, 40)] {
             let view = screen(&app, w, h);
             assert!(view.contains("2:2: unmatched ']'"));
-            assert!(view.contains("previous run"));
+            assert!(view.contains("PREVIOUS RUN"));
             assert!(view.contains("OUTPUT   1 B"));
         }
         for key in [

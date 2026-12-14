@@ -19,10 +19,13 @@ pub(super) fn bar(width: u16, actions: &[Hint], tail: &[Hint]) -> Line<'static> 
             + 2 * group.len().saturating_sub(1)
     };
     let reserved = group_width(tail) + if tail.is_empty() { 0 } else { 3 };
-    let compact = group_width(actions) + reserved > room;
+    let compact = width < 80 && group_width(actions) + reserved > room;
     let mut line = Line::from(" ").bg(PANEL);
     let mut used = 0;
-    for (group, reserve) in [(actions, reserved), (tail, 0)] {
+    for (group, reserve, tight) in [
+        (actions, reserved, false),
+        (tail, 0, group_width(tail) > room),
+    ] {
         let mut gap: usize = if used == 0 { 0 } else { 3 };
         for &(name, label) in group {
             let mut shortcut = key(name);
@@ -34,7 +37,7 @@ pub(super) fn bar(width: u16, actions: &[Hint], tail: &[Hint]) -> Line<'static> 
                 continue;
             }
             if gap > 0 {
-                line.push_span(if gap == 3 { "   " } else { "  " });
+                line.push_span(&"   "[..gap]);
             }
             line.push_span(shortcut);
             if !label.is_empty() {
@@ -42,7 +45,7 @@ pub(super) fn bar(width: u16, actions: &[Hint], tail: &[Hint]) -> Line<'static> 
                 line.push_span(label.white());
             }
             used = next;
-            gap = 2;
+            gap = if tight { 1 } else { 2 };
         }
     }
     line

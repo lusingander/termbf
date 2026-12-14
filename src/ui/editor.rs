@@ -135,7 +135,7 @@ pub(super) fn render(f: &mut Frame, app: &App, draft: &Editor) {
 
     let bottom = area.height - 1;
     if draft.initial {
-        band(f, row(divider), "No previous run", "");
+        band(f, row(divider), "NO PREVIOUS RUN", "");
         f.render_widget(
             Line::from(" Discard quits termbf").fg(MUTED),
             row(divider + 1),
@@ -145,24 +145,29 @@ pub(super) fn render(f: &mut Frame, app: &App, draft: &Editor) {
     }
 
     let footer = if draft.confirm {
-        if area.width < 36 {
-            "[a]pply [d]rop [c]ont."
+        let choices = if area.width < 34 {
+            [("a", "Apply"), ("d", "Drop"), ("c", "Edit")]
         } else {
-            " [a] Apply  [d] Discard  [c] Continue"
-        }
+            [("a", "Apply"), ("d", "Discard"), ("c", "Continue")]
+        };
+        keys::bar(area.width, &[], &choices)
     } else if let Some(error) = &draft.error {
-        error
-    } else if source {
-        " Esc menu  ^Enter apply  ^S save  ^R reload  ^Z undo  ^Y redo"
+        Line::from(error.as_str()).red().bg(PANEL)
     } else {
-        " Esc menu  ^Enter apply  Shift+←→ select  ^C copy  ^V paste  ^Z undo  ^Y redo"
+        let mut actions = vec![("Esc", "Menu"), ("Ctrl+Enter", "Apply")];
+        if source {
+            actions.extend([("Ctrl+S", "Save"), ("Ctrl+R", "Reload")]);
+        } else {
+            actions.extend([
+                ("Shift+←→", "Select"),
+                ("Ctrl+C", "Copy"),
+                ("Ctrl+V", "Paste"),
+            ]);
+        }
+        actions.extend([("Ctrl+Z", "Undo"), ("Ctrl+Y", "Redo")]);
+        keys::bar(area.width, &actions, &[])
     };
-    let color = if draft.error.is_some() && !draft.confirm {
-        Color::Red
-    } else {
-        MINT
-    };
-    f.render_widget(Line::from(footer).bg(PANEL).fg(color), row(bottom));
+    f.render_widget(footer, row(bottom));
 }
 
 fn previous_run(f: &mut Frame, app: &App, divider: u16, bottom: u16) {
@@ -178,7 +183,7 @@ fn previous_run(f: &mut Frame, app: &App, divider: u16, bottom: u16) {
     } else {
         String::new()
     };
-    band(f, row(divider), "previous run", &summary);
+    band(f, row(divider), "PREVIOUS RUN", &summary);
 
     let mut y = divider + 1;
     if bottom - y >= 4 {
