@@ -4,6 +4,7 @@ mod bits;
 mod editor;
 mod files;
 mod glow;
+mod header;
 mod heatmap;
 pub(crate) mod help;
 mod keys;
@@ -158,7 +159,7 @@ fn render_content(f: &mut Frame, app: &App) {
     }
     let mut parts = Layout::new(area.as_size(), app);
     if !parts.header.is_empty() {
-        render_header(f, parts.header, app);
+        header::render(f, parts.header, app);
     }
     f.render_widget(Paragraph::new(source_text(app, parts.source)), parts.source);
     let vm = &app.interpreter;
@@ -281,72 +282,23 @@ fn step_count(n: usize) -> String {
     }
 }
 
-fn render_header(f: &mut Frame, area: Rect, app: &App) {
-    if let State::Error(error) = app.state {
-        f.render_widget(
-            Line::from(format!(
-                "{} ERROR {error}   {}/s",
-                if app.dirty() { "*" } else { "" },
-                app.speed.rate()
-            ))
-            .red()
-            .bold(),
-            area,
-        );
-        return;
+fn name_tail(name: &str, room: usize) -> String {
+    if room == 0 {
+        return String::new();
     }
-    let status = status(app.state);
-    let steps = app.interpreter.total_step_count();
-    let speed = app.speed.rate();
-    let status_color = match app.motion.scene() {
-        Some((Scene::Pause, t)) => glow::blend(glow::GOLD, MINT, t),
-        _ => MINT,
-    };
-    let right = if area.width >= 40 {
-        format!("{status}   {}   {speed}/s ", step_count(steps))
-    } else {
-        format!("{status} {steps} {speed}/s ")
-    };
-    let right = if app.dirty() {
-        format!("* {right}")
-    } else {
-        right
-    };
-    let left = area.width.saturating_sub(right.width() as u16);
-    f.render_widget(
-        Line::from(right)
-            .right_aligned()
-            .style(Style::new().bg(PANEL).fg(status_color).bold()),
-        area,
-    );
-    if left >= 11 {
-        if let Some((Scene::Intro, t)) = app.motion.scene()
-            && t < 0.8
-        {
-            let reach = (left - 2).min(25);
-            for (i, c) in "><+-.,[]".chars().enumerate() {
-                let dx = (f32::from(reach) * (i + 1) as f32 / 8. * (1. - t / 0.8).powi(2)) as u16;
-                f.buffer_mut()[(1 + dx, area.y)].set_char(c).set_fg(MINT);
-            }
-            return;
+    if name.width() <= room {
+        return name.to_owned();
+    }
+    let mut start = name.len();
+    let mut used = 1;
+    for (index, glyph) in name.grapheme_indices(true).rev() {
+        used += glyph.width();
+        if used > room {
+            break;
         }
-        let filename = if app.document.name.width() + 13 <= usize::from(left) {
-            app.document.name.as_str()
-        } else {
-            ""
-        };
-        f.render_widget(
-            Line::from(vec![
-                Span::styled(" ▟▛ ", MINT),
-                Span::raw("termbf  ").bold(),
-                Span::styled(filename, MUTED),
-            ]),
-            Rect {
-                width: left,
-                ..area
-            },
-        );
+        start = index;
     }
+    format!("…{}", &name[start..])
 }
 
 fn render_detail(f: &mut Frame, area: Rect, app: &App) {

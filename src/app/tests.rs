@@ -28,6 +28,51 @@ fn press(app: &mut App, key: KeyCode) {
     app.handle_key_event(KeyEvent::from(key));
 }
 
+fn header(app: &App, width: u16) -> String {
+    screen(app, width, 8).chars().take(width.into()).collect()
+}
+
+#[test]
+fn header_columns_survive_speed_state_and_digit_changes() {
+    for width in [24, 40, 60, 80, 120] {
+        let mut app = test_app("++++++++++");
+        let ready = header(&app, width);
+        let state = ready.find("READY").unwrap();
+        let count = ready.find('0').unwrap();
+        let rate = ready.find("/s").unwrap();
+        press(&mut app, KeyCode::Char(' '));
+        assert_eq!(header(&app, width).find("RUNNING"), Some(state));
+        for step in 1..=10 {
+            press(&mut app, KeyCode::Right);
+            press(&mut app, if step < 5 { KeyCode::Down } else { KeyCode::Up });
+            let line = header(&app, width);
+            assert_eq!(
+                line.find(if step == 10 { "DONE" } else { "PAUSED" }),
+                Some(state)
+            );
+            assert_eq!(line.find("/s"), Some(rate));
+            assert!(line[..=count].ends_with(&step.to_string()), "{line}");
+            if width >= 40 {
+                assert_eq!(
+                    &line[count + 1..count + 7],
+                    if step == 1 { " step " } else { " steps" }
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn long_names_keep_the_suffix_and_dirty_marker() {
+    let mut app = test_app("+");
+    app.document.name = format!("{}example.bf", "あ👩‍💻é".repeat(12));
+    app.document.saved.clear();
+    let line = header(&app, 60);
+    assert!(line.contains("termbf  …"));
+    assert!(line.contains("example.bf*"));
+    assert!(header(&app, 24).contains("* READY"));
+}
+
 fn footer(app: &App, width: u16, height: u16) -> String {
     screen(app, width, height)
         .chars()
@@ -88,11 +133,11 @@ fn right_pauses_and_steps_once_then_space_replays_from_done() {
     press(&mut app, KeyCode::Right);
     assert_eq!(app.state, State::Paused);
     assert_eq!(app.interpreter.total_step_count(), 1);
-    assert!(screen(&app, 80, 24).contains("PAUSED   1 step   16/s"));
+    assert!(header(&app, 80).contains("1 step "));
     press(&mut app, KeyCode::Right);
     assert_eq!(app.state, State::Done);
     assert_eq!(app.interpreter.output(), &[1]);
-    assert!(screen(&app, 80, 24).contains("DONE   2 steps   16/s"));
+    assert!(header(&app, 80).contains("2 steps "));
     press(&mut app, KeyCode::Right);
     assert_eq!(app.history.recent().count(), 2);
     press(&mut app, KeyCode::Char(' '));
@@ -515,7 +560,7 @@ fn compact_header_preserves_status_and_the_tape_follows_the_last_cell() {
     for (width, height) in [(40, 10), (60, 18), (80, 24), (120, 40)] {
         app.resize(Size::new(width, height));
         let view = screen(&app, width, height);
-        assert!(view.contains(" DONE   256 steps"));
+        assert!(view.contains("DONE") && view.contains("256 steps"));
         assert!(view.contains("@255  0x01"));
         assert_eq!(
             view.replace(' ', "").contains(&app.document.name),

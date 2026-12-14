@@ -58,20 +58,9 @@ pub(super) fn render(f: &mut Frame, app: &App) {
         let row = |n| Rect::new(panel.x + 1, panel.y + n, panel.width - 2, 1);
         f.render_widget(Line::from(title.to_uppercase()).fg(MINT).bold(), row(0));
         let room = usize::from(row(2).width) - 1;
-        let mut used = value.width();
-        let mut tail = value.as_str();
-        if used > room {
-            used = 1;
-            for (index, glyph) in value.grapheme_indices(true).rev() {
-                if used + glyph.width() > room {
-                    tail = &value[index + glyph.len()..];
-                    break;
-                }
-                used += glyph.width();
-            }
-        }
-        let prefix = if tail.len() == value.len() { "" } else { "…" };
-        f.render_widget(Line::from(format!("{prefix}{tail}")).white(), row(2));
+        let tail = name_tail(&value, room);
+        let used = tail.width();
+        f.render_widget(Line::from(tail).white(), row(2));
         if matches!(dialog, Dialog::Path(..)) {
             f.set_cursor_position((row(2).x + used as u16, row(2).y));
         }
