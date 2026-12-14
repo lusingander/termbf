@@ -5,6 +5,7 @@ use crate::interpreter::{Change, StepEvent};
 // Bound the wake in both time and instructions. Several moves can share a frame.
 const TRAIL_DURATION: Duration = Duration::from_millis(320);
 const TRAIL_STEPS: usize = 12;
+const FAST_RATE: u64 = 48;
 
 #[derive(Clone, Copy)]
 pub struct Pulse {
@@ -12,7 +13,7 @@ pub struct Pulse {
     pub age: Duration,
     duration: Duration,
     shifted: bool,
-    fast: bool,
+    pub rate: u64,
     pub steps_ago: usize,
     pending: bool,
 }
@@ -22,9 +23,13 @@ impl Pulse {
         (self.age.as_secs_f32() / self.duration.as_secs_f32()).min(1.)
     }
 
+    pub fn is_fast(&self) -> bool {
+        self.rate >= FAST_RATE
+    }
+
     pub fn travel(&self) -> f32 {
         // A fast frame or a scrolling viewport shows the entire move at once.
-        if self.fast || self.shifted || self.steps_ago > 0 {
+        if self.is_fast() || self.shifted || self.steps_ago > 0 {
             1.
         } else {
             1. - (1. - self.progress()).powi(3)
@@ -159,7 +164,7 @@ impl Motion {
         if self.disabled {
             return;
         }
-        let fast = rate >= 48;
+        let fast = rate >= FAST_RATE;
         let ms = match event.change {
             Change::Move if fast => 80,
             Change::Write { .. } | Change::Branch { .. } if fast => 100,
@@ -192,7 +197,7 @@ impl Motion {
             age: Duration::ZERO,
             duration: Duration::from_millis(ms),
             shifted,
-            fast,
+            rate,
             steps_ago: 0,
             pending: fast,
         });
