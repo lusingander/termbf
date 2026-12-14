@@ -6,6 +6,12 @@ use super::*;
 use crate::{interpreter::DEFAULT_CELLS, program::Program};
 use ratatui::backend::TestBackend;
 
+fn playback_frame(app: &App) -> ratatui::buffer::Buffer {
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    terminal.draw(|f| ui::render(f, app)).unwrap();
+    terminal.backend().buffer().clone()
+}
+
 fn screen(app: &App, width: u16, height: u16) -> String {
     let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
     terminal.draw(|frame| ui::render(frame, app)).unwrap();
@@ -268,10 +274,11 @@ fn first_output_disappears_and_returns_once_on_replay() {
             .chars()
             .zip(screen(app, 80, 24).chars())
             .enumerate()
-            .filter(|(_, (a, b))| a != b)
+            .filter(|(i, (a, b))| i / 80 != 15 && a != b)
             .collect::<Vec<_>>()
     };
-    // The title is the only row that may still show the removed letter.
+    assert!(screen(&app, 80, 24).contains("UNDO OUT"));
+    // Outside the action line only the title may still show the removed letter.
     assert_eq!(differences(&app), [(16 * 80 + 10, (' ', 't'))]);
     app.motion.elapse(Duration::from_millis(100));
     let target = app.tape_window(80).center(6).unwrap() as usize;
@@ -845,28 +852,23 @@ fn trace_wake_rises_with_its_braille_row_and_preserves_the_settled_path() {
 fn trace_prioritizes_recent_bytes_and_restores_the_previous_frame() {
     let mut app = test_app("[],.,.");
     app.interpreter.set_input(b" \xff");
-    let frame = |app: &App| {
-        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
-        terminal.draw(|frame| ui::render(frame, app)).unwrap();
-        terminal.backend().buffer().clone()
-    };
-    let initial = frame(&app);
+    let initial = playback_frame(&app);
     app.advance(State::Paused);
-    let skipped = frame(&app);
+    let skipped = playback_frame(&app);
     assert_eq!(skipped[(40, 15)].symbol(), "↷");
     app.advance(State::Paused);
     app.advance(State::Paused);
     app.motion.elapse(Duration::from_secs(1));
-    let output = frame(&app);
+    let output = playback_frame(&app);
     assert_eq!(output[(40, 15)].symbol(), "␣");
     assert_eq!(output[(41, 15)].symbol(), "␣");
     assert_eq!(output[(39, 15)].symbol(), "↷");
     app.advance(State::Paused);
-    assert_eq!(frame(&app)[(40, 15)].symbol(), "•");
+    assert_eq!(playback_frame(&app)[(40, 15)].symbol(), "•");
     app.step_back().unwrap();
-    assert_eq!(frame(&app), output);
+    assert_eq!(playback_frame(&app), output);
     app.reset();
-    assert_eq!(frame(&app), initial);
+    assert_eq!(playback_frame(&app), initial);
 }
 
 #[test]
@@ -932,14 +934,9 @@ fn output_flashes_then_carries_the_byte_and_builds_the_latest_glyph() {
     for _ in 0..714 {
         app.advance(State::Paused);
     }
-    let frame = |app: &App| {
-        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
-        terminal.draw(|frame| ui::render(frame, app)).unwrap();
-        terminal.backend().buffer().clone()
-    };
-    assert_eq!(frame(&app)[(2, 17)].symbol(), " ");
+    assert_eq!(playback_frame(&app)[(2, 17)].symbol(), " ");
     app.advance(State::Paused);
-    let lit = frame(&app);
+    let lit = playback_frame(&app);
     let x = app.tape_window(80).center(6).unwrap();
     assert_eq!(lit[(x, 12)].symbol(), "t");
     assert_eq!(lit[(x, 14)].bg, app.theme.flash);
@@ -947,20 +944,20 @@ fn output_flashes_then_carries_the_byte_and_builds_the_latest_glyph() {
     assert_eq!(lit[(1, 21)].symbol(), "t");
     assert_eq!(lit[(1, 21)].fg, app.theme.io);
     app.motion.elapse(Duration::from_millis(80));
-    let flight = frame(&app);
+    let flight = playback_frame(&app);
     assert!((10..x).any(|col| flight[(col, 16)].symbol() == "t"));
     assert_eq!(flight[(2, 17)].symbol(), " ");
     app.motion.elapse(Duration::from_millis(87));
-    let first = frame(&app);
+    let first = playback_frame(&app);
     assert_eq!(first[(2, 17)].symbol(), "▀");
     assert_ne!(first[(2, 17)].fg, app.theme.output);
     app.motion.elapse(Duration::from_millis(63));
-    let sweep = frame(&app);
+    let sweep = playback_frame(&app);
     assert_eq!(sweep[(2, 17)].symbol(), "█");
     assert_eq!(sweep[(2, 17)].fg, app.theme.output);
     assert_eq!(sweep[(5, 19)].symbol(), " ");
     app.motion.elapse(Duration::from_millis(90));
-    let settled = frame(&app);
+    let settled = playback_frame(&app);
     assert_eq!(settled[(5, 19)].symbol(), "▄");
     assert_eq!(settled[(4, 18)].fg, app.theme.output);
     assert_eq!(settled[(1, 21)].fg, app.theme.output);
@@ -969,18 +966,22 @@ fn output_flashes_then_carries_the_byte_and_builds_the_latest_glyph() {
         app.advance(State::Paused);
     }
     // Rapid output commits the previous glyphs without waiting for their pulses.
-    let building = frame(&app);
+    let building = playback_frame(&app);
     assert_eq!(building[(32, 17)].symbol(), " ");
     assert_ne!(building[(25, 17)].symbol(), " ");
     app.monochrome = true;
-    assert_eq!(frame(&app)[(32, 17)].symbol(), "▄");
+    assert_eq!(playback_frame(&app)[(32, 17)].symbol(), "▄");
     app.monochrome = false;
     app.motion.elapse(Duration::from_millis(320));
-    let word = frame(&app);
+    let word = playback_frame(&app);
     for i in 0..6 {
         assert!((1 + i * 6..6 + i * 6).any(|x| (17..21).any(|y| word[(x, y)].symbol() != " ")));
     }
     assert_eq!(app.interpreter.output(), b"termbf");
+    app.motion.set_enabled(false);
+    press(&mut app, KeyCode::Left);
+    press(&mut app, KeyCode::Right);
+    assert_eq!(playback_frame(&app), word);
 }
 
 #[test]
@@ -1083,6 +1084,8 @@ fn pointer_wake_connects_moves_and_fades_without_changing_tape_values() {
 
     app.advance(State::Paused);
     press(&mut app, KeyCode::Left);
+    assert_eq!(app.motion.trail().count(), 0);
+    app.motion.elapse(Duration::from_millis(200));
     assert_eq!(draw(&app), settled);
 }
 
@@ -1223,6 +1226,124 @@ fn left_retraces_echo_input_branches_and_output_from_done() {
 }
 
 #[test]
+fn rewind_follows_the_move_back_and_sweeps_down_the_restored_trace() {
+    let program = Program::parse("++++++++++++>".into()).unwrap();
+    let mut app = App::new(Interpreter::new(program, b"", 8, false).unwrap(), false);
+    for _ in 0..12 {
+        press(&mut app, KeyCode::Right);
+    }
+    app.motion.clear();
+    let settled = playback_frame(&app);
+    press(&mut app, KeyCode::Right);
+    press(&mut app, KeyCode::Left);
+    assert_eq!(app.interpreter.current_ptr(), 0);
+    assert!(screen(&app, 80, 24).contains("UNDO @01 → @00"));
+    let start = playback_frame(&app);
+    assert_ne!(start[(15, 13)].bg, app.theme.panel);
+    assert_eq!(start[(10, 13)].bg, app.theme.panel);
+    assert_ne!(start[(5, 10)].bg, settled[(5, 10)].bg);
+    assert_eq!(start[(5, 12)].bg, settled[(5, 12)].bg);
+    app.motion.elapse(Duration::from_millis(75));
+    let middle = playback_frame(&app);
+    assert_eq!(middle[(15, 13)].bg, app.theme.panel);
+    assert_ne!(middle[(10, 13)].bg, app.theme.panel);
+    app.motion.elapse(Duration::from_millis(75));
+    let end = playback_frame(&app);
+    assert_eq!(end[(5, 14)].bg, app.theme.movement);
+    assert_ne!(end[(5, 12)].bg, settled[(5, 12)].bg);
+    assert_eq!(end[(5, 10)].bg, settled[(5, 10)].bg);
+    app.motion.elapse(Duration::from_millis(50));
+    assert_eq!(playback_frame(&app), settled);
+}
+
+#[test]
+fn rewind_draws_wrapping_writes_inward_and_can_be_interrupted() {
+    let mut app = test_app("-+");
+    for _ in 0..2 {
+        press(&mut app, KeyCode::Right);
+    }
+    for (action, value, color) in [
+        ("UNDO 00 → FF", 255, app.theme.add),
+        ("UNDO FF → 00", 0, app.theme.subtract),
+    ] {
+        press(&mut app, KeyCode::Char('h'));
+        assert_eq!(app.interpreter.memory(), &[value]);
+        assert!(screen(&app, 80, 24).contains(action));
+        let start = playback_frame(&app);
+        assert_ne!(start[(47, 14)].bg, app.theme.panel);
+        assert_eq!(start[(43, 14)].bg, app.theme.panel);
+        app.motion.elapse(Duration::from_millis(85));
+        let middle = playback_frame(&app);
+        assert_eq!(middle[(47, 14)].bg, app.theme.panel);
+        assert_ne!(middle[(43, 14)].bg, app.theme.panel);
+        app.motion.elapse(Duration::from_millis(65));
+        assert_eq!(playback_frame(&app)[(40, 14)].bg, color);
+    }
+    press(&mut app, KeyCode::Right);
+    assert!(app.motion.rewind().is_none());
+    assert!(screen(&app, 80, 24).contains("00 → FF"));
+    app.motion.set_enabled(false);
+    press(&mut app, KeyCode::Left);
+    assert!(!app.motion.active());
+    assert!(!screen(&app, 80, 24).contains("UNDO"));
+}
+
+#[test]
+fn rewind_reverses_a_skipped_scope_and_distinguishes_eof_from_input() {
+    let mut app = test_app("[+++],,");
+    app.interpreter.set_input(b"A");
+    for _ in 0..3 {
+        press(&mut app, KeyCode::Right);
+    }
+    press(&mut app, KeyCode::Left);
+    assert!(screen(&app, 80, 24).contains("UNDO EOF 00 → 41"));
+    assert_eq!(app.interpreter.input_pos(), 1);
+    press(&mut app, KeyCode::Left);
+    assert!(screen(&app, 80, 24).contains("UNDO IN 41 → 00"));
+    assert_eq!(app.interpreter.unread_input(), b"A");
+    press(&mut app, KeyCode::Left);
+    assert!(screen(&app, 80, 24).contains("UNDO SKIP"));
+    for x in [8, 7, 6, 5] {
+        let buf = playback_frame(&app);
+        assert_eq!(buf[(4, 1)].bg, app.theme.active);
+        assert!(
+            buf[(x, 1)]
+                .modifier
+                .contains(ratatui::style::Modifier::BOLD)
+        );
+        assert!(
+            !buf[(if x == 8 { 7 } else { 8 }, 1)]
+                .modifier
+                .contains(ratatui::style::Modifier::BOLD)
+        );
+        app.motion.elapse(Duration::from_millis(50));
+    }
+    assert!(!app.motion.active());
+}
+
+#[test]
+fn rewinding_a_back_edge_returns_the_light_to_the_closing_bracket() {
+    let mut app = test_app("+[+++]");
+    for _ in 0..6 {
+        press(&mut app, KeyCode::Right);
+    }
+    assert_eq!(app.iteration(), Some(2));
+    press(&mut app, KeyCode::Left);
+    assert_eq!(app.iteration(), Some(1));
+    assert!(screen(&app, 80, 24).contains("UNDO ↶ LOOP"));
+    for x in [5, 6, 7] {
+        let buf = playback_frame(&app);
+        assert!(
+            buf[(x, 1)]
+                .modifier
+                .contains(ratatui::style::Modifier::BOLD)
+        );
+        assert_eq!(buf[(8, 1)].bg, app.theme.active);
+        app.motion.elapse(Duration::from_millis(50));
+    }
+}
+
+#[test]
 fn reverse_output_respects_motion_settings_resize_and_immediate_replay() {
     let mut app = test_app(",.");
     app.interpreter.set_input(b"A");
@@ -1232,7 +1353,13 @@ fn reverse_output_respects_motion_settings_resize_and_immediate_replay() {
         press(&mut app, KeyCode::Left);
         assert!(matches!(
             app.motion.scene(),
-            Some((Scene::ReturnOutput { byte: b'A', .. }, _))
+            Some((
+                Scene::Rewind(StepEvent {
+                    change: Change::Output { byte: b'A' },
+                    ..
+                }),
+                _
+            ))
         ));
         app.resize(size);
         assert!(!app.motion.active());
@@ -1480,6 +1607,7 @@ fn additional_views_follow_the_last_cell_and_undo_in_focus_mode() {
                 }
             }
             press(&mut app, KeyCode::Left);
+            app.motion.elapse(Duration::from_millis(200));
             assert_eq!(screen(&app, width, height), before);
         }
     }

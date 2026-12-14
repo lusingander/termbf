@@ -26,7 +26,7 @@ pub(super) fn render(
                 // above the center, then spread down and out to the edges.
                 let mut color = theme.output;
                 let mut visible = |half: usize| {
-                    if !pair.get(half).is_some_and(|bits| bits & mask != 0) {
+                    if pair.get(half).is_none_or(|bits| bits & mask == 0) {
                         return false;
                     }
                     if i == last && progress < 1. {

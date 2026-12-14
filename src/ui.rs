@@ -241,12 +241,6 @@ fn render_content(f: &mut Frame, app: &App) {
     }
     let gap = title.width() as u16 + 2..area.width.saturating_sub(count.len() as u16 + 2);
     band(f, theme, parts.output_title, &title, count);
-    let assembly = app
-        .motion
-        .iter()
-        .find(|p| !app.monochrome && matches!(p.event.change, Change::Output { .. }))
-        .map_or(1., |p| p.output_phases().1);
-    let glyph = banner::render(f.buffer_mut(), parts.banner, vm.output(), theme, assembly);
     let mut tail = None;
     for (row, text) in parts
         .output
@@ -269,7 +263,7 @@ fn render_content(f: &mut Frame, app: &App) {
             parts.output,
         );
     }
-    glow::transfers(f.buffer_mut(), &parts, app, glyph, tail, gap);
+    glow::transfers(f.buffer_mut(), &parts, app, tail, gap);
     glow::transition(f.buffer_mut(), &parts, app);
     if parts.debug.height > 0 {
         f.render_widget(
@@ -355,10 +349,25 @@ fn render_detail(f: &mut Frame, area: Rect, app: &App) {
         ascii(value)
     );
     f.render_widget(detail.as_str().fg(theme.muted), area);
-    if let Some(event) = app.recent().next() {
+    let rewind = app.motion.rewind();
+    if let Some(event) = rewind
+        .map(|(e, _)| e)
+        .or_else(|| app.recent().next().copied())
+    {
+        let undo = rewind.is_some();
         let action = match event.change {
-            Change::Move => format!("@{:02} → @{ptr:02}", event.ptr_before),
-            Change::Write { before, after } => format!("{before:02X} → {after:02X}"),
+            Change::Move => {
+                let from = if undo {
+                    event.ptr_after
+                } else {
+                    event.ptr_before
+                };
+                format!("@{from:02} → @{ptr:02}")
+            }
+            Change::Write { before, after } => {
+                let from = if undo { after } else { before };
+                format!("{from:02X} → {value:02X}")
+            }
             Change::Branch { taken, matching_pc } => match (taken, matching_pc < event.pc_before) {
                 (true, true) => "↶ LOOP",
                 (true, false) => "SKIP",
@@ -367,10 +376,22 @@ fn render_detail(f: &mut Frame, area: Rect, app: &App) {
             }
             .into(),
             Change::Input {
+                after, consumed, ..
+            } if undo => {
+                let op = if consumed { "IN" } else { "EOF" };
+                format!("{op} {after:02X} → {value:02X}")
+            }
+            Change::Input {
                 consumed: false, ..
             } => "EOF → 00".into(),
             Change::Input { after, .. } => format!("IN {after:02X}"),
+            Change::Output { .. } if undo => "OUT".into(),
             Change::Output { byte } => format!("OUT {}", ascii(byte)),
+        };
+        let action = if undo {
+            format!("UNDO {action}")
+        } else {
+            action
         };
         if detail.width() + action.width() + 2 <= usize::from(area.width) {
             if let Some(number) = app.iteration() {

@@ -22,12 +22,6 @@ impl Pulse {
         (self.age.as_secs_f32() / self.duration.as_secs_f32()).min(1.)
     }
 
-    // The byte travels for 140 ms, then the banner builds for 180 ms.
-    pub fn output_phases(&self) -> (f32, f32) {
-        let ms = self.age.as_secs_f32() * 1000.;
-        (ms / 140., ((ms - 140.) / 180.).clamp(0., 1.))
-    }
-
     pub fn travel(&self) -> f32 {
         // A fast frame or a scrolling viewport shows the entire move at once.
         if self.fast || self.shifted || self.steps_ago > 0 {
@@ -43,10 +37,7 @@ pub enum Scene {
     Play,
     Pause,
     Finish,
-    ReturnOutput {
-        byte: u8,
-        addr: usize,
-    },
+    Rewind(StepEvent),
     Error,
     Reset {
         window: crate::widget::memory::TapeWindow,
@@ -61,7 +52,7 @@ impl Scene {
             Self::Play => 180,
             Self::Pause => 150,
             Self::Finish => 550,
-            Self::ReturnOutput { .. } => 200,
+            Self::Rewind(_) => 200,
             Self::Error => 260,
             Self::Reset { .. } => 240,
         })
@@ -102,6 +93,20 @@ impl Motion {
     pub fn scene(&self) -> Option<(&Scene, f32)> {
         let (scene, age) = self.scene.as_ref()?;
         Some((scene, age.as_secs_f32() / scene.duration().as_secs_f32()))
+    }
+
+    pub fn rewind(&self) -> Option<(StepEvent, f32)> {
+        match self.scene() {
+            Some((Scene::Rewind(event), t)) => Some((*event, t)),
+            _ => None,
+        }
+    }
+
+    // A rewind clears forward pulses before starting its own scene.
+    pub fn effects(&self) -> impl Iterator<Item = (StepEvent, f32)> {
+        self.iter()
+            .map(|p| (p.event, p.progress()))
+            .chain(self.rewind())
     }
 
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = &Pulse> {

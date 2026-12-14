@@ -56,14 +56,15 @@ pub(super) fn source_text(app: &App, area: Rect) -> Text<'_> {
         .filter(|e| matches!(e.change, Change::Branch { taken: true, .. }))
         .and_then(|_| vm.current_position())
         .map(|p| p.bytes().start);
-    let scope = app.motion.iter().find_map(|pulse| {
-        let event = pulse.event;
+    let rewind = app.motion.rewind();
+    let scope = app.motion.effects().find_map(|(event, t)| {
         let Change::Branch { taken, matching_pc } = event.change else {
             return None;
         };
         let from = event.pc_before;
         let head = if taken {
-            let distance = (from.abs_diff(matching_pc) as f32 * pulse.progress()).round() as usize;
+            let travel = if rewind.is_some() { 1. - t } else { t };
+            let distance = (from.abs_diff(matching_pc) as f32 * travel).round() as usize;
             if from < matching_pc {
                 from + distance
             } else {
@@ -74,7 +75,7 @@ pub(super) fn source_text(app: &App, area: Rect) -> Text<'_> {
         };
         let pos = |pc: usize| program.instructions[pc].position.bytes().start;
         let range = pos(from.min(matching_pc))..=pos(from.max(matching_pc));
-        Some((range, pos(head), pulse.progress()))
+        Some((range, pos(head), t))
     });
     let recent: Vec<_> = app
         .recent()

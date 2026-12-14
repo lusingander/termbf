@@ -404,17 +404,7 @@ impl App {
             key_code!(KeyCode::Left) => {
                 self.pause();
                 match self.step_back() {
-                    Ok(StepEvent {
-                        change: Change::Output { byte },
-                        ptr_before,
-                        ..
-                    }) => {
-                        self.motion.transition(Scene::ReturnOutput {
-                            byte,
-                            addr: ptr_before,
-                        });
-                    }
-                    Ok(_) => {}
+                    Ok(event) => self.motion.transition(Scene::Rewind(event)),
                     Err(reason) => self.rewind_notice = Some(reason),
                 }
             }

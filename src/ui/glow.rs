@@ -56,32 +56,67 @@ fn pointer_trail(buf: &mut Buffer, parts: &Layout, app: &App) {
     }
 }
 
+fn rewind_move(buf: &mut Buffer, parts: &Layout, app: &App, from: u16, x: u16, t: f32) {
+    let head = from as f32 + (x as f32 - from as f32) * (t / 0.75).min(1.);
+    for col in from.min(x)..=from.max(x) {
+        let light = (1. - (col as f32 - head).abs() / 3.).max(0.);
+        for y in parts.tape.bottom() - 2..parts.tape.bottom() {
+            let cell = &mut buf[(col, y)];
+            if cell.bg != app.theme.active {
+                let weight = if cell.symbol() == " " { 0.65 } else { 0.28 };
+                cell.set_bg(blend(
+                    cell.bg,
+                    app.theme.movement,
+                    light * weight * (1. - t),
+                ));
+            }
+        }
+    }
+}
+
 pub(super) fn tape(buf: &mut Buffer, parts: &Layout, app: &App) {
     pointer_trail(buf, parts, app);
     let theme = &app.theme;
     let window = app.tape_window(parts.tape.width);
-    for pulse in app.motion.iter() {
-        let event = pulse.event;
-        let Some(x) = window.center(event.ptr_after) else {
+    let reverse = app.motion.rewind().is_some();
+    for (event, t) in app.motion.effects() {
+        let addr = if reverse {
+            event.ptr_before
+        } else {
+            event.ptr_after
+        };
+        let Some(x) = window.center(addr) else {
             continue;
         };
-        let t = pulse.progress();
-        let active = event.ptr_after == app.interpreter.current_ptr();
+        let active = addr == app.interpreter.current_ptr();
         let base = if active { theme.active } else { theme.panel };
         let mut color = theme.change(event.change);
         let mut fade = 1. - t;
-        if matches!(event.change, Change::Output { .. }) {
+        if reverse {
+            if event.change == Change::Move
+                && let Some(from) = window.center(event.ptr_after)
+            {
+                rewind_move(buf, parts, app, from, x, t);
+            }
+            // The restored value is already visible. Peak as the light reaches it.
+            fade = (1. - (t - 0.75).abs() * 4.).max(0.);
+        } else if matches!(event.change, Change::Output { .. }) {
             color = blend(theme.flash, theme.io, (t * 5.).min(1.));
             fade = (fade / 0.8).min(1.);
         }
         if let Change::Write { before, after } = event.change
-            && before.wrapping_sub(1) == after
+            && (reverse || before.wrapping_sub(1) == after)
         {
-            // Let the pulse expand into the padding, never into a neighboring cell.
+            // Expand into the padding on decrement, contract on undo of either write.
             let radius = (parts.tape.width / window.count as u16 / 2).min(8);
-            let front = 1. + t * f32::from(radius - 1);
+            let front = if reverse {
+                (1. - t / 0.75).max(0.) * f32::from(radius - 1)
+            } else {
+                1. + t * f32::from(radius - 1)
+            };
             for distance in 1..radius {
-                let strength = (1. - (f32::from(distance) - front).abs()).max(0.) * (1. - t);
+                let strength = (1. - (f32::from(distance) - front).abs()).max(0.)
+                    * if reverse { 0.8 } else { 1. - t };
                 if strength > 0. {
                     for col in [x - 1 - distance, x + distance] {
                         let cell = &mut buf[(col, parts.tape.bottom() - 1)];
@@ -107,34 +142,60 @@ pub(super) fn transfers(
     buf: &mut Buffer,
     parts: &Layout,
     app: &App,
-    glyph: Option<u16>,
     tail: Option<(u16, u16)>,
     gap: std::ops::Range<u16>,
 ) {
     let theme = &app.theme;
     let window = app.tape_window(parts.tape.width);
-    for pulse in app.motion.iter() {
-        let event = pulse.event;
-        let t = pulse.progress();
+    let output = app
+        .motion
+        .iter()
+        .find(|p| matches!(p.event.change, Change::Output { .. }));
+    // Spend 140 ms in flight, then 180 ms building the latest glyph.
+    let (flight, assembly) = output.map_or((1., 1.), |p| {
+        let ms = p.age.as_secs_f32() * 1000.;
+        (ms / 140., ((ms - 140.) / 180.).clamp(0., 1.))
+    });
+    let glyph = super::banner::render(
+        buf,
+        parts.banner,
+        app.interpreter.output(),
+        theme,
+        if app.monochrome { 1. } else { assembly },
+    );
+    let reverse = app.motion.rewind().is_some();
+    for (event, t) in app.motion.effects() {
         let (row, target, travel) = match event.change {
-            Change::Input { .. } if !parts.input.is_empty() => {
+            Change::Input { consumed, .. } if !parts.input.is_empty() => {
                 // The unread byte already points ahead. Light the consumed count instead.
                 let end = 7 + app.interpreter.input_pos().to_string().len() as u16;
                 for col in 1..end.min(parts.input.width) {
                     buf[(col, parts.input.y)].set_fg(blend(theme.io, theme.muted, t));
                 }
-                (parts.input.y, 7, 1. - t)
+                if reverse && !consumed {
+                    continue;
+                }
+                (parts.input.y, 7, if reverse { t } else { 1. - t })
+            }
+            Change::Output { .. } if reverse => {
+                // Aim just past the restored text, keeping the byte clear of both labels.
+                let start = glyph
+                    .map(|x| x.saturating_add(8))
+                    .or_else(|| tail.map(|p| p.0 + 1))
+                    .unwrap_or(10)
+                    .max(10)
+                    .min(gap.end.saturating_sub(1));
+                (parts.output_title.y, start, 1. - t)
             }
             Change::Output { .. } => {
-                let (travel, sweep) = pulse.output_phases();
                 if let Some(pos) = tail {
-                    buf[pos].set_fg(blend(theme.io, theme.output, sweep));
+                    buf[pos].set_fg(blend(theme.io, theme.output, assembly));
                 }
                 let target = glyph
                     .map(|x| x + 2)
                     .or_else(|| tail.map(|p| p.0))
                     .unwrap_or(1);
-                (parts.output_title.y, target, travel)
+                (parts.output_title.y, target, flight)
             }
             _ => continue,
         };
@@ -150,11 +211,12 @@ pub(super) fn transfers(
         let head_x = x as f32 + (target as f32 - x as f32) * ((travel * 3. - 1.) / 2.).max(0.);
         let col = head_x.round() as u16;
         if let Change::Output { byte } = event.change
-            && head_y == end as f32
+            && travel >= 1. / 3.
             && gap.contains(&col)
-            && !app.monochrome
+            && (reverse || !app.monochrome)
         {
-            buf[(col, end)].set_char(marker(byte)).set_fg(theme.flash);
+            let color = if reverse { theme.io } else { theme.flash };
+            buf[(col, end)].set_char(marker(byte)).set_fg(color);
         }
         for y in start + 1..=end {
             let center = if y == end { head_x } else { x as f32 };
@@ -221,30 +283,6 @@ pub(super) fn transition(buf: &mut Buffer, parts: &Layout, app: &App) {
                     if strength > 0. && cell.symbol() != " " {
                         cell.set_fg(blend(cell.fg, theme.io, strength));
                     }
-                }
-            }
-        }
-        Some((Scene::ReturnOutput { byte, addr }, t)) => {
-            let Some(target) = window.center(*addr) else {
-                return;
-            };
-            // Carry the removed byte along the title, then lift the light into the cell.
-            let row = parts.output_title.y;
-            let start = 10.;
-            let col = (start + (target as f32 - start) * (t * 1.5).min(1.)).round() as u16;
-            let rise = (t * 3. - 2.).max(0.);
-            let bottom = parts.tape.bottom() - 1;
-            let head = row as f32 - (row - bottom) as f32 * rise;
-            if rise == 0. && buf[(col, row)].symbol() == " " {
-                buf[(col, row)]
-                    .set_char(marker(*byte))
-                    .set_fg(blend(theme.io, theme.panel, t));
-            }
-            for y in bottom..=row {
-                let strength = (1. - (head - y as f32).abs()).max(0.);
-                if strength > 0. {
-                    let cell = &mut buf[(col, y)];
-                    cell.set_bg(blend(cell.bg, theme.io, strength * 0.45));
                 }
             }
         }

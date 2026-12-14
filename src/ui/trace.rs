@@ -72,6 +72,26 @@ pub(super) fn render(buf: &mut Buffer, area: Rect, window: TapeWindow, app: &App
     draw_paths(buf, area, window, &events, capacity, theme);
     draw_trail(buf, area, window, app);
     draw_marks(buf, area, window, &events, capacity, theme);
+    if let Some((event, t)) = app.motion.rewind()
+        && !app.monochrome
+    {
+        // Sweep toward the tape over the restored path. Leave every Braille
+        // dot and label at its actual history position, even on rapid undo.
+        let depth = events.len().div_ceil(4).min(6);
+        let head = depth as f32 * (1. - t) - 0.5;
+        let color = theme.change(event.change);
+        for row in 0..depth {
+            let light = (1. - (head - row as f32).abs() / 1.5).max(0.) * (1. - t);
+            let y = area.bottom() - 1 - row as u16;
+            for x in area.left()..area.right() {
+                let cell = &mut buf[(x, y)];
+                if matches!(cell.symbol().chars().next(), Some('\u{2800}'..='\u{28ff}')) {
+                    cell.set_bg(glow::blend(cell.bg, color, light * 0.52));
+                    cell.set_fg(glow::blend(cell.fg, theme.flash, light));
+                }
+            }
+        }
+    }
 }
 
 // Clip a move crossing the viewport, but never draw a segment entirely outside it.
