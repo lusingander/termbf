@@ -140,8 +140,14 @@ impl App {
         {
             self.motion.transition(Scene::Intro);
         }
+        let monochrome = ratatui::crossterm::style::Colored::ansi_color_disabled_memoized();
         self.run(30, Instant::now, event::wait, |app| {
-            terminal.draw(|frame| ui::render(frame, app))?;
+            terminal.draw(|frame| {
+                ui::render(frame, app);
+                if monochrome {
+                    ui::monochrome(frame.buffer_mut());
+                }
+            })?;
             Ok(())
         })
     }

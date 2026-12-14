@@ -14,7 +14,7 @@ pub use output::OutputView;
 use ratatui::{
     Frame,
     layout::{Rect, Size},
-    style::{Color, Style, Stylize},
+    style::{Color, Modifier, Style, Stylize},
     text::{Line, Span},
     widgets::Paragraph,
 };
@@ -111,6 +111,21 @@ pub fn render(f: &mut Frame, app: &App) {
     render_content(f, app);
     if !too_small(f.area().as_size()) {
         files::render(f, app);
+    }
+}
+
+// Strip colors before the backend diffs the frame. Otherwise an empty SGR
+// color change under NO_COLOR also resets bold, underline and reverse video.
+pub fn monochrome(buf: &mut ratatui::buffer::Buffer) {
+    for cell in &mut buf.content {
+        // The active instruction and tape column use black ink even during pulses.
+        if cell.fg == Color::Black || matches!(cell.bg, Color::Blue | Color::Red) {
+            cell.modifier.insert(Modifier::REVERSED);
+        }
+        if cell.bg == Color::Red {
+            cell.modifier.insert(Modifier::UNDERLINED);
+        }
+        cell.set_fg(Color::Reset).set_bg(Color::Reset);
     }
 }
 
@@ -428,6 +443,50 @@ mod tests {
 
     use super::*;
     use crate::program::Program;
+
+    #[test]
+    fn monochrome_preserves_the_instruction_tape_and_editor_selection() {
+        use crate::app::editor::{Editor, Target};
+        use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+        let program = Program::parse("++".into()).unwrap();
+        let vm = crate::interpreter::Interpreter::new(program, b"", 1, false).unwrap();
+        let mut app = App::new(vm, false);
+        let draw = |app: &App| {
+            let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+            terminal
+                .draw(|f| {
+                    render(f, app);
+                    monochrome(f.buffer_mut());
+                })
+                .unwrap();
+            terminal.backend().buffer().clone()
+        };
+        let buf = draw(&app);
+        assert!(
+            buf.content()
+                .iter()
+                .all(|c| c.fg == Color::Reset && c.bg == Color::Reset)
+        );
+        assert!(buf[(4, 1)].modifier.contains(Modifier::REVERSED));
+        assert!(!buf[(5, 1)].modifier.contains(Modifier::REVERSED));
+        let tape = Layout::new(Size::new(80, 24), &app).tape;
+        assert!(
+            buf[(40, tape.bottom() - 1)]
+                .modifier
+                .contains(Modifier::REVERSED)
+        );
+
+        let mut draft = Editor::new(Target::Source, "+]".into());
+        draft.key(
+            KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT),
+            &mut String::new(),
+        );
+        app.editor = Some(draft);
+        let buf = draw(&app);
+        assert!(buf[(4, 1)].modifier.contains(Modifier::REVERSED));
+        assert!(buf[(5, 1)].modifier.contains(Modifier::UNDERLINED));
+    }
 
     #[test]
     fn highlights_instruction_after_wide_character() {
