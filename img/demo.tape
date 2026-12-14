@@ -24,7 +24,7 @@ Sleep 800ms
 Space
 # Follow the loop exit and the first six output bytes at 16 instructions/s.
 Sleep 11s
-Up
+Type "k"
 # Finish at 48 instructions/s and hold the complete output.
 Sleep 6500ms
 Hide
