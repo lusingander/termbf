@@ -51,22 +51,28 @@ pub(super) fn render(f: &mut Frame, app: &App) {
                 },
             ),
         };
-        let width = area.width.min(80);
-        let panel = Rect::new((area.width - width) / 2, (area.height - 5) / 2, width, 5);
-        f.render_widget(Clear, panel);
+        // Keep the surrounding run visible without leaving half a line on either side.
+        f.buffer_mut()
+            .set_style(area, Style::reset().bg(BACKGROUND).fg(MUTED).dim());
+        let width = area.width.min(64);
+        let panel = Rect::new((area.width - width) / 2, (area.height - 7) / 2, width, 7);
+        let strip = Rect::new(0, panel.y, area.width, panel.height);
+        f.render_widget(Clear, strip);
+        f.buffer_mut().set_style(strip, Style::new().bg(BACKGROUND));
         f.buffer_mut().set_style(panel, Style::new().bg(PANEL));
-        let row = |n| Rect::new(panel.x + 1, panel.y + n, panel.width - 2, 1);
+        let row = |n| Rect::new(panel.x + 1, panel.y + 1 + n, panel.width - 2, 1);
         f.render_widget(Line::from(title.to_uppercase()).fg(MINT).bold(), row(0));
-        let room = usize::from(row(2).width) - 1;
+        let editing = matches!(dialog, Dialog::Path(..));
+        let room = usize::from(row(2).width) - usize::from(editing);
         let tail = name_tail(&value, room);
         let used = tail.width();
         f.render_widget(Line::from(tail).white(), row(2));
-        if matches!(dialog, Dialog::Path(..)) {
+        if editing {
             f.set_cursor_position((row(2).x + used as u16, row(2).y));
         }
         f.render_widget(
             keys::bar(width, &[], choices),
-            Rect::new(panel.x, panel.y + 4, width, 1),
+            Rect::new(panel.x, row(4).y, width, 1),
         );
     }
     if let Some(message) = &app.message {

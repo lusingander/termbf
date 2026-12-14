@@ -237,3 +237,47 @@ fn startup_marks_the_selected_sample_even_without_section_headings() {
         assert!(menu.contains("q Quit"));
     }
 }
+
+#[test]
+fn file_prompts_keep_padding_cancel_and_the_end_of_unicode_paths() {
+    use ratatui::style::Modifier;
+    let path = format!("{}例é👩‍💻.bf", "長".repeat(45));
+    for (width, height) in [(24, 8), (40, 10), (60, 18), (80, 24), (120, 40)] {
+        let mut app = test_app("+");
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        for (dialog, action) in [
+            (Dialog::Path(Action::Save, path.clone()), "Enter Save"),
+            (
+                Dialog::Overwrite(Action::Save, path.clone().into()),
+                "y Overwrite",
+            ),
+        ] {
+            app.dialog = Some(dialog);
+            terminal.draw(|f| ui::render(f, &app)).unwrap();
+            let backend = terminal.backend();
+            let buf = backend.buffer();
+            let row = |y| (0..width).map(|x| buf[(x, y)].symbol()).collect::<String>();
+            let top = (height - 7) / 2;
+            for i in [0, 2, 4, 6] {
+                assert!(row(top + i).trim().is_empty());
+            }
+            let target = row(top + 3);
+            assert!(target.contains('…'));
+            assert!(target.replace(' ', "").ends_with("例é👩‍💻.bf"));
+            let keys = row(top + 5);
+            assert!(keys.contains(action) && keys.contains("Esc Cancel"));
+            assert_eq!(
+                backend.cursor_visible(),
+                matches!(app.dialog, Some(Dialog::Path(..)))
+            );
+            if backend.cursor_visible() {
+                let cursor = backend.cursor_position();
+                assert_eq!(cursor.y, top + 3);
+                assert_eq!(buf[cursor].symbol(), " ");
+            }
+            assert!(buf[(1, height - 1)].modifier.contains(Modifier::DIM));
+            press(&mut app, Esc);
+            assert!(app.dialog.is_none());
+        }
+    }
+}

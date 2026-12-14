@@ -30,6 +30,7 @@ use crate::{
 };
 use source::source_text;
 
+const BACKGROUND: Color = Color::Rgb(13, 19, 27);
 const PANEL: Color = Color::Rgb(21, 34, 46);
 const MINT: Color = Color::Rgb(81, 224, 197);
 const MUTED: Color = Color::Rgb(146, 168, 189);
@@ -144,12 +145,13 @@ fn render_content(f: &mut Frame, app: &App) {
         );
         return;
     }
-    f.buffer_mut().set_style(
-        area,
-        Style::new().bg(Color::Rgb(13, 19, 27)).fg(Color::White),
-    );
+    f.buffer_mut()
+        .set_style(area, Style::new().bg(BACKGROUND).fg(Color::White));
     if let Some(selected) = app.startup {
-        return files::startup(f, selected);
+        if app.dialog.is_none() {
+            files::startup(f, selected);
+        }
+        return;
     }
     if let Some(draft) = &app.editor {
         return editor::render(f, app, draft);
