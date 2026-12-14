@@ -1,6 +1,6 @@
 use ratatui::{Frame, layout::Rect, style::Stylize, text::Line};
 
-use super::{App, MINT, MUTED, PANEL, State, View, glow};
+use super::{App, MINT, PANEL, State, View, keys};
 
 fn shortcuts(app: &App) -> [(&'static str, &'static str); 17] {
     let play = match app.state {
@@ -48,7 +48,7 @@ fn shortcuts(app: &App) -> [(&'static str, &'static str); 17] {
         ("Ctrl+R", "Reload file"),
         ("Esc", if app.focus { "Exit focus" } else { "Pause" }),
         ("?", "Show help"),
-        ("q / ^C", "Quit"),
+        ("q/Ctrl+C", "Quit"),
     ]
 }
 
@@ -81,15 +81,19 @@ pub(super) fn render(f: &mut Frame, app: &App, offset: usize) {
         .enumerate()
     {
         let label = Line::from(vec![
-            format!(" {key:<8}").fg(glow::GOLD).bold(),
-            action.fg(MINT),
+            " ".into(),
+            keys::key(format!("{key:<9}")),
+            action.white(),
         ]);
         f.render_widget(label, row(i as u16 + 1));
     }
-    let footer = if max_scroll(app, height) > 0 {
-        " ↑↓ scroll   Esc close"
+    let scroll: &[keys::Hint] = if max_scroll(app, height) > 0 {
+        &[("↑↓", "Scroll")]
     } else {
-        " Esc close"
+        &[]
     };
-    f.render_widget(Line::from(footer).fg(MUTED).bg(PANEL), row(height - 1));
+    f.render_widget(
+        keys::bar(width, scroll, &[("Esc", "Close")]),
+        row(height - 1),
+    );
 }

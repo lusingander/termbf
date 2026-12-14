@@ -8,14 +8,22 @@ use ratatui::widgets::Clear;
 pub(super) fn render(f: &mut Frame, app: &App) {
     let area = f.area();
     if let Some(dialog) = &app.dialog {
-        let (title, value, keys) = match dialog {
-            Dialog::Path(Action::Open, path) => {
-                ("Open file", path.clone(), "Enter open  Esc cancel")
-            }
-            Dialog::Path(Action::SaveAndQuit, path) => {
-                ("Save as and quit", path.clone(), "Enter save  Esc cancel")
-            }
-            Dialog::Path(Action::Save, path) => ("Save as", path.clone(), "Enter save  Esc cancel"),
+        let (title, value, choices): (_, _, &[keys::Hint]) = match dialog {
+            Dialog::Path(Action::Open, path) => (
+                "Open file",
+                path.clone(),
+                &[("Enter", "Open"), ("Esc", "Cancel")],
+            ),
+            Dialog::Path(Action::SaveAndQuit, path) => (
+                "Save as and quit",
+                path.clone(),
+                &[("Enter", "Save"), ("Esc", "Cancel")],
+            ),
+            Dialog::Path(Action::Save, path) => (
+                "Save as",
+                path.clone(),
+                &[("Enter", "Save"), ("Esc", "Cancel")],
+            ),
             Dialog::Overwrite(action, path) => (
                 if matches!(action, Action::SaveAndQuit) {
                     "Overwrite and quit?"
@@ -26,20 +34,20 @@ pub(super) fn render(f: &mut Frame, app: &App) {
                     .chars()
                     .filter(|c| !c.is_control())
                     .collect(),
-                "y overwrite Esc cancel",
+                &[("y", "Overwrite"), ("Esc", "Cancel")],
             ),
             Dialog::Reload => (
                 "Discard and reload?",
                 app.document.name.clone(),
-                "d reload  Esc cancel",
+                &[("d", "Reload"), ("Esc", "Cancel")],
             ),
             Dialog::Quit => (
                 "Unsaved source",
                 app.document.name.clone(),
                 if area.width >= 40 {
-                    "s save   d discard   Esc cancel"
+                    &[("s", "Save"), ("d", "Discard"), ("Esc", "Cancel")]
                 } else {
-                    "s save d drop Esc back"
+                    &[("s", "Save"), ("d", "Drop"), ("Esc", "Back")]
                 },
             ),
         };
@@ -48,7 +56,7 @@ pub(super) fn render(f: &mut Frame, app: &App) {
         f.render_widget(Clear, panel);
         f.buffer_mut().set_style(panel, Style::new().bg(PANEL));
         let row = |n| Rect::new(panel.x + 1, panel.y + n, panel.width - 2, 1);
-        f.render_widget(Line::from(title).fg(MINT).bold(), row(0));
+        f.render_widget(Line::from(title.to_uppercase()).fg(MINT).bold(), row(0));
         let room = usize::from(row(2).width) - 1;
         let mut used = value.width();
         let mut tail = value.as_str();
@@ -67,7 +75,10 @@ pub(super) fn render(f: &mut Frame, app: &App) {
         if matches!(dialog, Dialog::Path(..)) {
             f.set_cursor_position((row(2).x + used as u16, row(2).y));
         }
-        f.render_widget(Line::from(keys).fg(MINT), row(4));
+        f.render_widget(
+            keys::bar(width, &[], choices),
+            Rect::new(panel.x, panel.y + 4, width, 1),
+        );
     }
     if let Some(message) = &app.message {
         let row = Rect::new(0, area.bottom() - 1, area.width, 1);
@@ -116,14 +127,22 @@ pub(super) fn startup(f: &mut Frame, selected: usize) {
         };
         let marker = if active { "›" } else { " " };
         f.render_widget(
-            Line::from(format!(" {marker}  {key}   {label}")).style(style),
+            Line::from(vec![
+                format!(" {marker}  ").into(),
+                keys::key(key),
+                format!(" {label}").into(),
+            ])
+            .style(style),
             row(i as u16 + offset),
         );
     }
-    let keys = if wide {
-        " ↑↓ select   Enter open   q quit"
-    } else {
-        " ↑↓  Enter open  q quit"
-    };
-    f.render_widget(Line::from(keys).fg(MUTED), row(if wide { 11 } else { 7 }));
+    let choices = [
+        ("↑↓", if wide { "Select" } else { "" }),
+        ("Enter", "Open"),
+        ("q", "Quit"),
+    ];
+    f.render_widget(
+        keys::bar(width, &[], &choices),
+        row(if wide { 11 } else { 7 }),
+    );
 }

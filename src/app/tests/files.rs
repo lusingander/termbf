@@ -38,9 +38,10 @@ fn saving_a_draft_never_applies_it_or_rewinds_the_run() {
     assert!(app.interpreter.output().is_empty());
     assert_eq!(app.interpreter.total_step_count(), 1);
     press(&mut app, Char('q'));
-    assert!(screen(&app, 24, 8).contains("Unsaved source"));
+    assert!(screen(&app, 24, 8).contains("UNSAVED SOURCE"));
+    assert!(screen(&app, 24, 8).contains("s Save d Drop Esc Back"));
     press(&mut app, Char('s'));
-    assert!(screen(&app, 24, 8).contains("Overwrite and quit?"));
+    assert!(screen(&app, 24, 8).contains("OVERWRITE AND QUIT?"));
     press(&mut app, Esc);
     assert!(!app.quit && app.dirty());
     assert_eq!(fs::read_to_string(&path).unwrap(), "[+.");
@@ -68,7 +69,7 @@ fn failed_save_and_cancelled_or_invalid_reload_preserve_draft_and_history() {
     for cancel in [true, false] {
         fs::write(&path, if cancel { "-" } else { "]" }).unwrap();
         ctrl(&mut app, 'r');
-        assert!(screen(&app, 40, 10).contains("Discard and reload?"));
+        assert!(screen(&app, 40, 10).contains("DISCARD AND RELOAD?"));
         press(&mut app, if cancel { Esc } else { Char('d') });
         if !cancel {
             assert!(screen(&app, 80, 24).contains("1:1: unmatched"));
@@ -134,7 +135,7 @@ fn new_source_can_be_applied_run_saved_and_reloaded() {
     assert_eq!(app.state, State::Done);
     assert_eq!(app.interpreter.output(), &[1]);
     ctrl(&mut app, 's');
-    assert!(screen(&app, 24, 8).contains("Save as"));
+    assert!(screen(&app, 24, 8).contains("SAVE AS"));
     enter_path(&mut app, &path);
     assert!(!app.dirty());
     assert_eq!(fs::read_to_string(&path).unwrap(), "+.");
@@ -152,7 +153,7 @@ fn samples_are_detached_and_always_ask_for_a_destination() {
         let mut app = start_menu();
         for (w, h) in [(24, 8), (40, 10), (60, 18), (120, 40)] {
             let menu = screen(&app, w, h);
-            for label in ["New source", "Open file", name, "q quit"] {
+            for label in ["New source", "Open file", name, "q Quit"] {
                 assert!(menu.contains(label), "{w}x{h}: {menu}");
             }
         }
