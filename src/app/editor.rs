@@ -1,5 +1,7 @@
 use std::ops::Range;
 
+use crate::program::ParseError;
+
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
@@ -28,6 +30,7 @@ pub struct Editor {
     pub target: Target,
     pub text: String,
     pub confirm: bool,
+    pub initial: bool,
     pub error: Option<String>,
     selection: Selection,
     undo: Vec<Edit>,
@@ -41,12 +44,26 @@ impl Editor {
             target,
             text,
             confirm: false,
+            initial: false,
             error: None,
             selection: Selection::default(),
             undo: Vec::new(),
             redo: Vec::new(),
             preferred_column: None,
         }
+    }
+
+    pub fn invalid_source(text: String, error: ParseError) -> Self {
+        let mut draft = Self::new(Target::Source, text);
+        draft.initial = true;
+        draft.report(error);
+        draft
+    }
+
+    pub fn report(&mut self, error: ParseError) {
+        self.confirm = false;
+        self.seek(error.position.bytes().start);
+        self.error = Some(error.to_string());
     }
 
     pub fn cursor(&self) -> usize {

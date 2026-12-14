@@ -123,7 +123,7 @@ impl App {
         terminal: &mut Terminal<B>,
     ) -> io::Result<()> {
         self.resize(terminal.size()?);
-        if self.size.width >= 40 && !ui::too_small(self.size) {
+        if self.editor.is_none() && self.size.width >= 40 && !ui::too_small(self.size) {
             self.motion.transition(Scene::Intro);
         }
         self.run(30, Instant::now, event::wait, |app| {
@@ -222,7 +222,10 @@ impl App {
         let draft = self.editor.as_mut().unwrap();
         if draft.confirm {
             match key.code {
-                KeyCode::Char('d') => self.editor = None,
+                KeyCode::Char('d') => {
+                    self.quit = draft.initial;
+                    self.editor = None;
+                }
                 KeyCode::Char('c') | KeyCode::Esc => draft.confirm = false,
                 KeyCode::Char('a') => self.apply_edit(),
                 _ => {}
@@ -231,7 +234,9 @@ impl App {
             || (key.code == KeyCode::Enter && key.modifiers.contains(KeyModifiers::CONTROL))
         {
             let changed = match draft.target {
-                Target::Source => draft.text != self.interpreter.program().source(),
+                Target::Source => {
+                    draft.initial || draft.text != self.interpreter.program().source()
+                }
                 Target::Input => draft.text.as_bytes() != self.interpreter.input(),
             };
             if !changed {
@@ -251,9 +256,7 @@ impl App {
         match draft.target {
             Target::Source => match Program::parse(draft.text.clone()) {
                 Err(error) => {
-                    draft.confirm = false;
-                    draft.seek(error.position.bytes().start);
-                    draft.error = Some(error.to_string());
+                    draft.report(error);
                     return;
                 }
                 Ok(program) => {

@@ -5,7 +5,10 @@ mod program;
 mod ui;
 mod widget;
 
-use std::{fs::File, io::Read};
+use std::{
+    fs::File,
+    io::{IsTerminal, Read},
+};
 
 use clap::Parser;
 use ratatui::crossterm::{
@@ -14,7 +17,7 @@ use ratatui::crossterm::{
 };
 
 use crate::{
-    app::App,
+    app::{App, editor::Editor},
     interpreter::{DEFAULT_CELLS, Interpreter},
     program::Program,
 };
@@ -58,16 +61,24 @@ fn main() -> std::io::Result<()> {
     let args = Args::parse();
     let source = read_source_file(&args.source_file)?;
 
-    let program = Program::parse(source).unwrap_or_else(|err| {
-        eprintln!("{}:{err}", args.source_file);
-        std::process::exit(1);
-    });
+    let (program, draft) = match Program::parse(source.clone()) {
+        Ok(program) => (program, None),
+        Err(error) if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() => (
+            Program::parse(String::new()).unwrap(),
+            Some(Editor::invalid_source(source, error)),
+        ),
+        Err(error) => {
+            eprintln!("{}:{error}", args.source_file);
+            std::process::exit(1);
+        }
+    };
     let interpreter =
         Interpreter::new(program, b"", args.cells, args.strict).unwrap_or_else(|err| {
             eprintln!("termbf: {err}");
             std::process::exit(1);
         });
     let mut app = App::new(interpreter, args.debug);
+    app.editor = draft;
     if args.no_motion {
         app.motion.toggle();
     }

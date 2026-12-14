@@ -129,6 +129,39 @@ pub(super) fn render(f: &mut Frame, app: &App, draft: &Editor) {
         f.render_widget(Line::from(spans), row(y));
     }
 
+    let bottom = area.height - 1;
+    if draft.initial {
+        band(f, row(divider), "No previous run", "");
+        f.render_widget(
+            Line::from(" Discard quits termbf").fg(MUTED),
+            row(divider + 1),
+        );
+    } else {
+        previous_run(f, app, divider, bottom);
+    }
+
+    let footer = if draft.confirm {
+        if area.width < 36 {
+            "[a]pply [d]rop [c]ont."
+        } else {
+            " [a] Apply  [d] Discard  [c] Continue"
+        }
+    } else if let Some(error) = &draft.error {
+        error
+    } else {
+        " Esc menu  ^Enter apply  Shift+←→ select  ^C copy  ^V paste  ^Z undo  ^Y redo"
+    };
+    let color = if draft.error.is_some() && !draft.confirm {
+        Color::Red
+    } else {
+        MINT
+    };
+    f.render_widget(Line::from(footer).bg(PANEL).fg(color), row(bottom));
+}
+
+fn previous_run(f: &mut Frame, app: &App, divider: u16, bottom: u16) {
+    let area = f.area();
+    let row = |y| Rect::new(0, y, area.width, 1);
     let vm = &app.interpreter;
     let summary = if area.width >= 40 {
         format!("{}   {} steps", status(app.state), vm.total_step_count())
@@ -136,7 +169,7 @@ pub(super) fn render(f: &mut Frame, app: &App, draft: &Editor) {
         String::new()
     };
     band(f, row(divider), "previous run", &summary);
-    let bottom = area.height - 1;
+
     let mut y = divider + 1;
     if bottom - y >= 4 {
         f.render_widget(
@@ -158,22 +191,4 @@ pub(super) fn render(f: &mut Frame, app: &App, draft: &Editor) {
     for (n, value) in app.output.lines(vm.output(), rows).into_iter().enumerate() {
         f.render_widget(Line::from(value).fg(MINT), row(y + 1 + n as u16));
     }
-
-    let footer = if draft.confirm {
-        if area.width < 36 {
-            "[a]pply [d]rop [c]ont."
-        } else {
-            " [a] Apply  [d] Discard  [c] Continue"
-        }
-    } else if let Some(error) = &draft.error {
-        error
-    } else {
-        " Esc menu  ^Enter apply  Shift+←→ select  ^C copy  ^V paste  ^Z undo  ^Y redo"
-    };
-    let color = if draft.error.is_some() && !draft.confirm {
-        Color::Red
-    } else {
-        MINT
-    };
-    f.render_widget(Line::from(footer).bg(PANEL).fg(color), row(bottom));
 }
