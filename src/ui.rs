@@ -367,6 +367,15 @@ fn render_detail(f: &mut Frame, area: Rect, app: &App) {
             Change::Output { byte } => format!("OUT {}", ascii(byte)),
         };
         if detail.width() + action.width() + 2 <= usize::from(area.width) {
+            if let Some(number) = app.iteration() {
+                let pass = format!("Loop {number}");
+                let left = detail.width() + 3;
+                let right = usize::from(area.width) - action.width() - 1;
+                if left + pass.len() + 3 <= right {
+                    f.buffer_mut()
+                        .set_string(area.x + left as u16, area.y, pass, theme.branch);
+                }
+            }
             f.render_widget(
                 Line::from(format!("{action} ").fg(theme.change(event.change)).bold())
                     .right_aligned(),

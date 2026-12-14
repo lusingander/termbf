@@ -1,12 +1,26 @@
 use std::collections::VecDeque;
 
-use crate::interpreter::StepEvent;
+use crate::interpreter::{Change, StepEvent};
 
 const UNDO_LIMIT: usize = 10_000;
 pub(crate) const RECENT_LIMIT: usize = 64;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Iteration {
+    pub number: usize,
+    // Total steps immediately after the opening '[' or a back edge at ']'.
+    pub start: usize,
+}
+
+struct Entry {
+    event: StepEvent,
+    // A closing bracket removes one frame. Keep it with the undo record.
+    ended: Option<Iteration>,
+}
+
 pub(super) struct History {
-    events: VecDeque<StepEvent>,
+    events: VecDeque<Entry>,
+    loops: Vec<Iteration>,
     undo_limit: usize,
     // Keep recent events even when no more steps can be undone.
     undoable: usize,
@@ -22,30 +36,69 @@ impl History {
     pub(super) fn new(undo_limit: usize) -> Self {
         Self {
             events: VecDeque::with_capacity(undo_limit + RECENT_LIMIT),
+            loops: Vec::new(),
             undo_limit,
             undoable: 0,
         }
     }
 
-    pub(super) fn record(&mut self, event: StepEvent) {
+    pub(super) fn record(&mut self, event: StepEvent, step: usize) {
+        let mut ended = None;
+        if let Change::Branch { taken, matching_pc } = event.change {
+            if matching_pc < event.pc_before {
+                // A jump from ']' resumes after '[', so start the next pass here.
+                let current = self.loops.pop().expect("closing an active loop");
+                ended = Some(current);
+                if taken {
+                    self.loops.push(Iteration {
+                        number: current.number + 1,
+                        start: step,
+                    });
+                }
+            } else if !taken {
+                self.loops.push(Iteration {
+                    number: 1,
+                    start: step,
+                });
+            }
+        }
         if self.events.len() == self.undo_limit + RECENT_LIMIT {
             self.events.pop_front();
         }
-        self.events.push_back(event);
+        self.events.push_back(Entry { event, ended });
         self.undoable = (self.undoable + 1).min(self.undo_limit);
     }
 
     pub(super) fn pop_undo(&mut self) -> Option<StepEvent> {
         self.undoable = self.undoable.checked_sub(1)?;
-        self.events.pop_back()
+        let Entry { event, ended } = self.events.pop_back()?;
+        // Entering '[' and repeating ']' both started a new iteration.
+        if let Change::Branch { taken, matching_pc } = event.change
+            && (matching_pc < event.pc_before) == taken
+        {
+            self.loops.pop();
+        }
+        if let Some(previous) = ended {
+            self.loops.push(previous);
+        }
+        Some(event)
+    }
+
+    pub(super) fn iteration(&self) -> Option<Iteration> {
+        self.loops.last().copied()
     }
 
     pub(super) fn recent(&self) -> impl Iterator<Item = &StepEvent> {
-        self.events.iter().rev().take(RECENT_LIMIT)
+        self.events
+            .iter()
+            .rev()
+            .take(RECENT_LIMIT)
+            .map(|entry| &entry.event)
     }
 
     pub(super) fn reset(&mut self) {
         self.events.clear();
+        self.loops.clear();
         self.undoable = 0;
     }
 }
@@ -61,7 +114,7 @@ mod tests {
         let program = Program::parse("+".repeat(RECENT_LIMIT + 5)).unwrap();
         let mut vm = Interpreter::new(program, b"", 1, false).unwrap();
         while let Some(event) = vm.step().unwrap() {
-            history.record(event);
+            history.record(event, vm.total_step_count());
         }
         assert_eq!(history.events.len(), RECENT_LIMIT + 2);
         for _ in 0..2 {
@@ -76,7 +129,7 @@ mod tests {
         );
 
         let event = vm.step().unwrap().unwrap();
-        history.record(event);
+        history.record(event, vm.total_step_count());
         assert_eq!(history.recent().next(), Some(&event));
         assert_eq!(history.pop_undo(), Some(event));
         assert_eq!(history.pop_undo(), None);

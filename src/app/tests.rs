@@ -621,6 +621,50 @@ fn trace_projects_recent_moves_above_the_resized_tape() {
 }
 
 #[test]
+fn nested_iteration_counts_survive_skips_exits_and_rewind() {
+    let program = Program::parse("++[>++[-][]<-]".into()).unwrap();
+    let mut app = App::new(Interpreter::new(program, b"", 2, false).unwrap(), false);
+    let mut counts = vec![None];
+    while app.state != State::Done {
+        app.advance(State::Paused);
+        counts.push(app.iteration());
+    }
+    // Each outer pass starts a fresh inner loop. The empty loop is skipped.
+    let mut expected = vec![None, None, None, Some(1)];
+    for outer in 1..=2 {
+        expected.extend([Some(outer); 3]);
+        expected.extend([Some(1), Some(1), Some(2), Some(2)]);
+        expected.extend([Some(outer); 4]);
+        expected.push((outer == 1).then_some(2));
+    }
+    assert_eq!(counts, expected);
+    for count in counts.into_iter().rev().skip(1) {
+        app.step_back().unwrap();
+        assert_eq!(app.iteration(), count);
+    }
+}
+
+#[test]
+fn iteration_counter_outlives_evicted_history_and_resets_on_replay() {
+    let mut app = test_app("+[]");
+    app.history = History::new(2);
+    app.motion.set_enabled(false);
+    for _ in 0..101 {
+        app.advance(State::Paused);
+    }
+    assert_eq!(app.iteration(), Some(100));
+    assert!(screen(&app, 80, 24).contains("Loop 100"));
+    assert!(!screen(&app, 36, 10).contains("Loop 100"));
+    app.step_back().unwrap();
+    app.step_back().unwrap();
+    assert_eq!(app.iteration(), Some(98));
+    app.advance(State::Paused);
+    assert_eq!(app.iteration(), Some(99));
+    app.reset();
+    assert_eq!(app.iteration(), None);
+}
+
+#[test]
 fn sample_trace_shows_the_staircase_loop_exit_and_output() {
     let program = Program::parse(std::fs::read_to_string("bf/termbf.bf").unwrap()).unwrap();
     let vm = Interpreter::new(program, b"", DEFAULT_CELLS, false).unwrap();

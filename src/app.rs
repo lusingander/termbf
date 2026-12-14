@@ -131,6 +131,10 @@ impl App {
         self.history.recent()
     }
 
+    pub fn iteration(&self) -> Option<usize> {
+        self.history.iteration().map(|pass| pass.number)
+    }
+
     pub fn start<B: Backend<Error = io::Error>>(
         &mut self,
         terminal: &mut Terminal<B>,
@@ -480,7 +484,8 @@ impl App {
                     4
                 };
                 self.motion.start(event, base != self.tape_base, rate);
-                self.history.record(event);
+                self.history
+                    .record(event, self.interpreter.total_step_count());
                 if !self.interpreter.end() {
                     self.state = active;
                     return;
