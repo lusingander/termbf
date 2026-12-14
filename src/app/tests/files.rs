@@ -107,3 +107,82 @@ fn unsaved_source_survives_cancelled_quit_and_failed_save_on_exit() {
     press(&mut app, Char('d'));
     assert!(app.quit);
 }
+
+fn start_menu() -> App {
+    let mut app = test_app("");
+    app.startup = Some(0);
+    app
+}
+
+#[test]
+fn new_source_can_be_applied_run_saved_and_reloaded() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("new file.bf");
+    let mut app = start_menu();
+    for key in [
+        Char('n'),
+        Char('+'),
+        Char('.'),
+        Esc,
+        Char('a'),
+        Right,
+        Right,
+    ] {
+        press(&mut app, key);
+    }
+    assert!(app.dirty());
+    assert_eq!(app.state, State::Done);
+    assert_eq!(app.interpreter.output(), &[1]);
+    ctrl(&mut app, 's');
+    assert!(screen(&app, 24, 8).contains("Save as"));
+    enter_path(&mut app, &path);
+    assert!(!app.dirty());
+    assert_eq!(fs::read_to_string(&path).unwrap(), "+.");
+    assert_eq!(app.recent().count(), 2);
+    ctrl(&mut app, 'r');
+    assert_eq!(app.state, State::Ready);
+    assert_eq!(app.interpreter.program().source(), "+.");
+    assert!(app.interpreter.output().is_empty());
+    assert_eq!(app.recent().count(), 0);
+}
+
+#[test]
+fn samples_are_detached_and_always_ask_for_a_destination() {
+    for (i, (name, text)) in startup::SAMPLES.iter().enumerate() {
+        let mut app = start_menu();
+        for (w, h) in [(24, 8), (40, 10), (60, 18), (120, 40)] {
+            let menu = screen(&app, w, h);
+            for label in ["New source", "Open file", name, "q quit"] {
+                assert!(menu.contains(label), "{w}x{h}: {menu}");
+            }
+        }
+        press(&mut app, Char((b'1' + i as u8) as char));
+        assert_eq!(app.state, State::Ready);
+        assert_eq!(app.interpreter.program().source(), *text);
+        assert!(app.document.path.is_none() && !app.dirty());
+        ctrl(&mut app, 's');
+        assert!(matches!(app.dialog, Some(Dialog::Path(Action::Save, _))));
+    }
+}
+
+#[test]
+fn open_menu_recovers_from_a_missing_path_and_locates_parse_errors() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bad.bf");
+    let mut app = start_menu();
+    press(&mut app, Down);
+    press(&mut app, Enter);
+    enter_path(&mut app, &path);
+    assert!(screen(&app, 80, 24).contains("Open failed"));
+    assert!(app.startup.is_some());
+    fs::write(&path, "語]").unwrap();
+    press(&mut app, Enter);
+    assert!(app.startup.is_none());
+    assert!(screen(&app, 80, 24).contains("1:2: unmatched"));
+    press(&mut app, Char('['));
+    press(&mut app, Esc);
+    press(&mut app, Char('a'));
+    assert!(app.dirty());
+    assert_eq!(fs::read_to_string(&path).unwrap(), "語]");
+    assert_eq!(app.interpreter.program().source(), "語[]");
+}
