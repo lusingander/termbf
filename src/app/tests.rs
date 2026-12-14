@@ -1417,3 +1417,47 @@ fn monochrome_packed_bits_show_the_committed_value_during_flashes() {
         assert_eq!(flash, screen(&app, 60, 18));
     }
 }
+
+#[test]
+fn changing_views_during_output_rewinds_to_the_same_settled_frame() {
+    let program = Program::parse(include_str!("../../bf/termbf.bf").into()).unwrap();
+    let mut app = App::new(
+        Interpreter::new(program, b"", DEFAULT_CELLS, false).unwrap(),
+        false,
+    );
+    for _ in 0..714 {
+        app.advance(State::Paused);
+    }
+    for (width, height) in [(24, 8), (40, 10), (60, 18), (80, 24), (120, 40)] {
+        app.resize(Size::new(width, height));
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        let mut draw = |app: &App| {
+            terminal.draw(|frame| ui::render(frame, app)).unwrap();
+            terminal.backend().buffer().clone()
+        };
+        for monochrome in [false, true] {
+            app.monochrome = monochrome;
+            let before = draw(&app);
+            press(&mut app, KeyCode::Right);
+            for view in [
+                View::Bits,
+                View::Tape,
+                View::Heatmap,
+                View::Bars,
+                View::Trace,
+            ] {
+                press(&mut app, KeyCode::Char('m'));
+                app.motion.elapse(Duration::from_millis(40));
+                assert_eq!(app.view, view);
+                assert!(app.motion.active());
+                let frame = draw(&app);
+                let output_y = height - 1 - ui::output_height(app.size, &app);
+                assert_eq!(frame[(1, output_y)].symbol(), "t");
+            }
+            press(&mut app, KeyCode::Left);
+            assert!(app.interpreter.output().is_empty());
+            app.motion.elapse(Duration::from_millis(200));
+            assert_eq!(draw(&app), before);
+        }
+    }
+}
