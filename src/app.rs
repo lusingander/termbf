@@ -523,6 +523,7 @@ impl App {
     }
 
     fn reset_views(&mut self) {
+        self.rewind_notice = None;
         self.tape_base = 0;
         self.output = ui::OutputView::new();
         self.motion.clear();

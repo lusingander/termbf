@@ -281,3 +281,14 @@ fn file_prompts_keep_padding_cancel_and_the_end_of_unicode_paths() {
         }
     }
 }
+
+#[test]
+fn reload_clears_the_previous_runs_rewind_notice() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = test_app("+");
+    app.document = Document::save(&dir.path().join("run.bf"), "+", false).unwrap();
+    press(&mut app, Left);
+    assert!(app.rewind_notice.is_some());
+    ctrl(&mut app, 'r');
+    assert!(app.rewind_notice.is_none());
+}
