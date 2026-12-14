@@ -43,7 +43,7 @@ impl Position {
 #[derive(Debug)]
 pub struct ParseError {
     bracket: char,
-    position: Position,
+    pub position: Position,
 }
 
 impl fmt::Display for ParseError {
@@ -59,6 +59,14 @@ impl fmt::Display for ParseError {
 }
 
 impl Program {
+    pub fn source(&self) -> &str {
+        &self.source
+    }
+
+    pub fn reads_input(&self) -> bool {
+        self.instructions.iter().any(|i| i.op == Op::Input)
+    }
+
     pub fn lines(&self) -> impl ExactSizeIterator<Item = (usize, &str)> {
         self.lines
             .iter()

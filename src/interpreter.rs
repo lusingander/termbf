@@ -97,6 +97,15 @@ impl Interpreter {
         &self.input[self.input_pos..]
     }
 
+    pub fn input(&self) -> &[u8] {
+        &self.input
+    }
+
+    pub fn set_program(&mut self, program: Program) {
+        self.program = program;
+        self.reset();
+    }
+
     pub fn set_input(&mut self, input: &[u8]) {
         self.input = input.to_vec();
         self.input_pos = 0;
@@ -393,6 +402,25 @@ mod tests {
                     .is_err()
             );
         }
+    }
+
+    #[test]
+    fn replacing_source_preserves_input_and_vm_options() {
+        let mut tape = vm(",.>", 2, true);
+        tape.set_input(b"A");
+        for _ in 0..3 {
+            tape.step().unwrap();
+        }
+        tape.set_program(Program::parse("-,.".into()).unwrap());
+        assert_eq!(tape.program().source(), "-,.");
+        assert!(tape.program().reads_input());
+        assert_eq!(tape.memory(), &[0, 0]);
+        assert_eq!(tape.current_ptr(), 0);
+        assert_eq!(tape.total_step_count(), 0);
+        assert!(tape.output().is_empty());
+        assert_eq!(tape.unread_input(), tape.input());
+        assert_eq!(tape.input(), b"A");
+        assert_failure(&mut tape, "cell underflow");
     }
 
     #[test]
