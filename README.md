@@ -2,15 +2,25 @@
 
 [![Crate Status](https://img.shields.io/crates/v/termbf.svg)](https://crates.io/crates/termbf)
 
-Terminal Brainf\*ck visualizer
+Watch a Brainf\*ck program run in your terminal. Follow the pointer across the tape, see each cell change, and step backward through loops and output.
 
-<img src="./img/demo.gif">
+![Trace view showing the last loop iterations and the completed 38-byte output of termbf.bf](./img/demo.gif)
+
+The demo starts at step 579. Watch cell 06 emit the first `t` at step 715. Once `termbf` appears, playback speeds up to 48 instructions per second and finishes at step 959.
 
 ## Installation
 
 ```
 $ cargo install termbf
 ```
+
+## Try the demo
+
+From a checkout, run `cargo run --locked` and press `1` to open the bundled `termbf.bf`. Press Space to play, then Up twice to fast-forward. Press Space again to pause and use Left and Right to inspect individual steps. Press `m` to compare the trace with the same cells in Bits view.
+
+Use a terminal at least 80 columns wide and 24 rows tall to see the trace and large output letters together. The minimum is 24×8. Set `NO_COLOR=1` for monochrome highlights.
+
+To record the [demo](./img/demo.tape) with VHS, run `cargo build --locked && vhs img/demo.tape` from the repository root.
 
 ## Usage
 
@@ -66,7 +76,7 @@ Press `e` to edit the source or `i` to edit the full input, including bytes alre
 - Ctrl+Z undoes an edit and Ctrl+Y redoes it. Place the cursor on a bracket to highlight its partner. Red marks unmatched brackets.
 - Press Esc, then `a` to apply, `d` to discard, or `c` to continue editing. Ctrl+Enter applies directly on terminals that distinguish it from Enter. Unchanged drafts close immediately.
 
-Applying a change restarts the program from the beginning and clears output and step history. Applying leaves the file unchanged. Discarding a draft preserves the stopped run. If parsing fails, the cursor moves to the error and the previous run stays intact. Opening an invalid source file in an interactive terminal starts the editor. Discarding that initial draft quits.
+Applying a change resets execution, output, and step history. The file stays unchanged until you save. Discarding a draft preserves the stopped run. If parsing fails, the cursor moves to the error and the previous run stays intact. Opening an invalid source file in an interactive terminal starts the editor. Discarding that initial draft quits.
 
 ## Saving and reloading
 
@@ -85,8 +95,8 @@ Press **Ctrl+S** during playback or source editing to save. The editor saves the
 - The tape starts with 30,000 zeroed byte cells by default. Use `--cells N` to choose a size from 1 to 16,777,216.
 - The pointer starts at address 0. Moving past either end always stops execution.
 - Cells wrap by default (`255 + 1 = 0` and `0 - 1 = 255`). Use `--strict` to stop on overflow or underflow.
-- On a runtime error, the TUI shows the source location and keeps the last successful state. Press `r` to reset.
-- All characters other than the eight basic commands are ignored
+- On a runtime error, the TUI shows the source location and keeps the last successful state. Press `r` to reset. Enter also resets after an error or completion.
+- All characters other than the eight basic commands are ignored.
 
 ## License
 
