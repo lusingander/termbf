@@ -1,12 +1,43 @@
 use super::*;
 
+use crate::interpreter::{RuntimeError, RuntimeErrorKind};
+
+fn diagnostic(error: RuntimeError, width: usize, dirty: bool, speed: u64) -> String {
+    let prefix = if dirty { "*" } else { " " };
+    let full = format!("{prefix}ERROR {error}");
+    let rate = format!("   {speed}/s");
+    if full.width() + rate.width() < width {
+        return full + &rate;
+    }
+    if full.width() < width {
+        return full;
+    }
+    let cause = match error.kind {
+        RuntimeErrorKind::LeftBound => "Left bound",
+        RuntimeErrorKind::RightBound => "Right bound",
+        RuntimeErrorKind::CellOverflow => "Cell >255",
+        RuntimeErrorKind::CellUnderflow => "Cell <0",
+        RuntimeErrorKind::OutputLimit => "Output full",
+        RuntimeErrorKind::OutputAllocation => "Out of RAM",
+        RuntimeErrorKind::StepOverflow => "Step limit",
+    };
+    let pos = format!("{}:{}", error.position.line + 1, error.position.column + 1);
+    let compact = format!("{prefix}ERROR {pos}  {cause}");
+    if compact.width() < width {
+        return compact;
+    }
+    let room = width.saturating_sub(cause.width() + 5);
+    format!("{prefix}! {} {cause}", name_tail(&pos, room))
+}
+
 pub(super) fn render(f: &mut Frame, area: Rect, app: &App) {
     if let State::Error(error) = app.state {
         f.render_widget(
-            Line::from(format!(
-                "{} ERROR {error}   {}/s",
-                if app.dirty() { "*" } else { "" },
-                app.speed.rate()
+            Line::from(diagnostic(
+                error,
+                area.width.into(),
+                app.dirty(),
+                app.speed.rate(),
             ))
             .red()
             .bold(),

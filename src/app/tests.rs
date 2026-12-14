@@ -400,6 +400,32 @@ fn edited_utf8_input_survives_reset_and_replay() {
 }
 
 #[test]
+fn compact_errors_keep_the_position_cause_and_recovery_keys() {
+    for (source, expected) in [
+        ("<", "ERROR 1:1  Left bound"),
+        ("+>", "ERROR 1:2  Right bound"),
+        ("           >", "! 1:12 Right bound"),
+    ] {
+        let mut app = test_app(source);
+        for _ in 0..2 {
+            press(&mut app, KeyCode::Right);
+        }
+        assert_eq!(header(&app, 24).trim(), expected);
+        let keys = footer(&app, 24, 8);
+        assert!(keys.contains("r Reset"));
+        assert_eq!(keys.contains("← Back"), source == "+>");
+        assert!(!keys.contains("Space"));
+        press(&mut app, KeyCode::Char('r'));
+        assert!(header(&app, 24).contains("READY"));
+    }
+    let mut app = test_app("<");
+    app.document.saved.clear();
+    press(&mut app, KeyCode::Right);
+    assert!(header(&app, 24).contains("*ERROR 1:1  Left bound"));
+    assert_eq!(header(&app, 34).trim(), "*ERROR 1:1: past left end of tape");
+}
+
+#[test]
 fn manual_and_auto_errors_stop_at_the_same_instruction_until_reset() {
     for auto in [false, true] {
         let program = Program::parse("+\nあ>".into()).unwrap();
