@@ -41,7 +41,17 @@ To edit input before playback, press `i` or select Input with Tab and press `e`.
 
 The highlighted instruction is the first command before playback, the last executed command during playback, or the failing command on error. The tape shows decimal addresses. Press `v` to cycle values through hexadecimal, decimal, and ASCII. ASCII shows a space as `SP` and nonprinting bytes as `.`. The detail row keeps the hexadecimal value and the last operation visible.
 
-Press `m` to switch between Trace and Bits. Each column in Bits shows the cell below it, with bit 7 at the top and bit 0 at the bottom. Short layouts pack two bits per row or show only the tape if fewer than four rows are available.
+Press `m` to cycle through five memory views without interrupting playback.
+
+| View | What to read |
+|---|---|
+| Trace | Follow recent pointer moves and cell changes from top to bottom. |
+| Bits | Read each cell from bit 7 at the top to bit 0 at the bottom. Short layouts pack two bits per row. |
+| Tape | Read consecutive addresses across each row. The highlighted cell stays in the same column as in Trace. |
+| Heatmap | Each of the last 64 successful instructions adds one visit at its final pointer address. Bins cover the entire tape from left to right, then top to bottom. Denser shading means more visits. `◆` marks the current bin and the legend gives its visit count. |
+| Bars | Compare values on a fixed scale. Zero is empty and 255 fills the column. |
+
+Heatmap shows the address range and cells per bin. For example, `46-47 cells/bin` means each bin covers 46 or 47 consecutive addresses. If there is too little room for a visualization, the tape remains visible.
 
 Press `f` to toggle focus mode. Esc leaves focus mode without interrupting playback. Press `?` to pause and view keyboard shortcuts. Use Up and Down to scroll through help on small screens. Esc closes help and leaves playback paused.
 
