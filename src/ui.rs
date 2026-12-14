@@ -141,23 +141,23 @@ pub fn render(f: &mut Frame, app: &App) {
             band(f, parts.trace_title, "TRACE", "+ add  - sub  ↶ loop  . out");
             trace::render(f.buffer_mut(), parts.trace, memory.window, app);
         }
-        View::Bars => {
-            band(f, parts.trace_title, "BARS", "0 - 255");
-            bars::render(f.buffer_mut(), parts.trace, memory.window, app);
+        View::Bits => {
+            band(f, parts.trace_title, "BITS", "MSB ↑  ↓ LSB");
+            bits::render(f.buffer_mut(), parts.trace, memory.window, app);
         }
-        View::Heatmap => heatmap::render(f, &parts, app),
         View::Tape => {
             band(
                 f,
                 parts.trace_title,
                 "TAPE",
-                &format!("{} cells per row", memory.window.count),
+                &format!("Cells per row  {}", memory.window.count),
             );
             memory.render_neighbors(f.buffer_mut(), parts.trace, &mut parts.tape);
         }
-        View::Bits => {
-            band(f, parts.trace_title, "BITS", "MSB ↑  ↓ LSB");
-            bits::render(f.buffer_mut(), parts.trace, memory.window, app);
+        View::Heatmap => heatmap::render(f, &parts, app),
+        View::Bars => {
+            band(f, parts.trace_title, "BARS", "0 - 255");
+            bars::render(f.buffer_mut(), parts.trace, memory.window, app);
         }
     }
     f.render_widget(memory, parts.tape);

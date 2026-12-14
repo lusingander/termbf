@@ -1010,3 +1010,17 @@ fn additional_views_follow_the_last_cell_and_undo_in_focus_mode() {
         }
     }
 }
+
+#[test]
+fn help_names_the_next_memory_view_without_switching() {
+    let mut app = test_app("+");
+    for name in ["bits", "tape", "heatmap", "bars", "trace"] {
+        let view = app.view;
+        press(&mut app, KeyCode::Char('?'));
+        assert!(screen(&app, 80, 24).contains(&format!("Show {name}")));
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(app.view, view);
+        press(&mut app, KeyCode::Char('m'));
+    }
+    assert_eq!(app.view, View::Trace);
+}
