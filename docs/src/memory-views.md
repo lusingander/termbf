@@ -24,6 +24,10 @@ When `]` jumps back, a violet wave spreads from the pointer. Faint violet shadin
 
 Read each cell's eight bits from bit 7 at the top to bit 0 at the bottom. Shorter layouts pack two bits into each row.
 
+On `+` or `-`, a ripple follows the carry or borrow from the lowest bit upward. Bits that turn on flash white. Bits that turn off leave a faint glow in the instruction's color. Stepping backward reverses the ripple. Input and fast playback (48 or 160 instructions per second) highlight all changed bits together.
+
+In the [Bits demo](https://raw.githubusercontent.com/lusingander/termbf/master/img/bits.gif), watch cell 04 as it goes from `3F` to `40` and back. The value updates immediately, then the light travels across the seven bits that changed.
+
 ![Cell values shown as bits](https://raw.githubusercontent.com/lusingander/termbf/master/img/bits.png)
 
 ## Tape
