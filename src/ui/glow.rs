@@ -75,7 +75,9 @@ fn rewind_move(buf: &mut Buffer, parts: &Layout, app: &App, from: u16, x: u16, t
 }
 
 pub(super) fn tape(buf: &mut Buffer, parts: &Layout, app: &App) {
-    pointer_trail(buf, parts, app);
+    if app.view != View::Tape {
+        pointer_trail(buf, parts, app);
+    }
     let theme = &app.theme;
     let window = parts.window;
     let reverse = app.motion.rewind().is_some();
@@ -89,9 +91,12 @@ pub(super) fn tape(buf: &mut Buffer, parts: &Layout, app: &App) {
             continue;
         };
         if app.view == View::Tape
-            && matches!(event.change, Change::Write { .. } | Change::Input { .. })
+            && matches!(
+                event.change,
+                Change::Move | Change::Write { .. } | Change::Input { .. }
+            )
         {
-            // Tape colors just the value, including on neighboring rows.
+            // Tape handles these across multiple rows.
             continue;
         }
         let active = addr == app.interpreter.current_ptr();
