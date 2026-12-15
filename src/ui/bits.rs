@@ -165,18 +165,8 @@ fn ripple(app: &App, addr: usize, value: u8) -> Option<Ripple> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{interpreter::Interpreter, program::Program};
+    use crate::ui::tests::{example, step};
     use std::time::Duration;
-
-    fn example(source: &str, input: &[u8]) -> App {
-        let program = Program::parse(source.into()).unwrap();
-        App::new(Interpreter::new(program, input, 8, false).unwrap(), false)
-    }
-
-    fn step(app: &mut App, rate: u64) {
-        let event = app.interpreter.step().unwrap().unwrap();
-        app.motion.start(event, false, rate);
-    }
 
     fn draw(app: &App, rows: u16) -> Buffer {
         let area = Rect::new(0, 0, 80, rows);

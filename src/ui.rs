@@ -496,7 +496,17 @@ mod tests {
     use ratatui::{Terminal, backend::TestBackend};
 
     use super::*;
-    use crate::program::Program;
+    use crate::{interpreter::Interpreter, program::Program};
+
+    pub(super) fn example(source: &str, input: &[u8]) -> App {
+        let program = Program::parse(source.into()).unwrap();
+        App::new(Interpreter::new(program, input, 8, false).unwrap(), false)
+    }
+
+    pub(super) fn step(app: &mut App, rate: u64) {
+        let event = app.interpreter.step().unwrap().unwrap();
+        app.motion.start(event, false, rate);
+    }
 
     #[test]
     fn monochrome_preserves_the_instruction_tape_and_editor_selection() {
@@ -505,7 +515,7 @@ mod tests {
 
         for (width, height) in [(24, 8), (40, 10), (60, 18), (80, 24), (120, 40)] {
             let program = Program::parse("++".into()).unwrap();
-            let vm = crate::interpreter::Interpreter::new(program, b"", 1, false).unwrap();
+            let vm = Interpreter::new(program, b"", 1, false).unwrap();
             let mut app = App::new(vm, false);
             app.monochrome = true;
             let draw = |app: &App| {
@@ -547,7 +557,7 @@ mod tests {
     #[test]
     fn highlights_instruction_after_wide_character() {
         let program = Program::parse("説明\r\nあ+後".into()).unwrap();
-        let vm = crate::interpreter::Interpreter::new(program, b"", 1, false).unwrap();
+        let vm = Interpreter::new(program, b"", 1, false).unwrap();
         let app = App::new(vm, false);
         let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
         terminal
