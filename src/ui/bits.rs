@@ -71,50 +71,98 @@ fn column_colors(app: &App, addr: usize, value: u8) -> ([Color; 8], [Color; 8]) 
     if app.monochrome {
         return (fill, edge);
     }
-    for pulse in app
-        .motion
-        .iter()
-        .rev()
-        .filter(|p| p.event.ptr_after == addr)
-    {
-        let change = pulse.event.change;
-        let (Change::Write { before, after } | Change::Input { before, after, .. }) = change else {
+    let Some(ripple) = ripple(app, addr, value) else {
+        return (fill, edge);
+    };
+    for bit in 0..8 {
+        let strength = ripple.strength(bit);
+        if strength == 0. {
             continue;
-        };
-        let changed = before ^ after;
-        if changed == 0 || after != value {
-            break;
         }
-        // At 4/s successive bits peak 18 ms apart. At 16/s the entire
-        // carry fits in one frame. Faster playback and input flash together.
-        let delay = if pulse.is_fast() || matches!(change, Change::Input { .. }) {
-            0.
+        if value & (1 << bit) != 0 {
+            fill[bit] = glow::blend(on, theme.flash, strength);
+            edge[bit] = fill[bit];
         } else {
-            72. / pulse.rate as f32
-        };
-        let elapsed = pulse.age.as_secs_f32() * 1000.;
-        let duration = if pulse.is_fast() { 100. } else { 180. };
-        let highest = 7 - changed.leading_zeros() as usize;
-        let fade = duration - highest as f32 * delay;
-        for bit in 0..=highest {
-            let mask = 1 << bit;
-            let age = elapsed - bit as f32 * delay;
-            if changed & mask == 0 || age < 0. || age >= fade {
-                continue;
-            }
-            let strength = 1. - age / fade;
-            if value & mask != 0 {
-                fill[bit] = glow::blend(on, theme.flash, strength);
-                edge[bit] = fill[bit];
-            } else {
-                let color = theme.change(change);
-                fill[bit] = glow::blend(theme.panel, color, strength * 0.35);
-                edge[bit] = glow::blend(theme.panel, color, strength);
-            }
+            fill[bit] = glow::blend(theme.panel, ripple.color, strength * 0.35);
+            edge[bit] = glow::blend(theme.panel, ripple.color, strength);
         }
-        break;
     }
     (fill, edge)
+}
+
+struct Ripple {
+    changed: u8,
+    color: Color,
+    progress: f32,
+    delay: f32,
+    reverse: bool,
+}
+
+impl Ripple {
+    fn strength(&self, bit: usize) -> f32 {
+        if self.changed & (1 << bit) == 0 {
+            return 0.;
+        }
+        let highest = 7 - self.changed.leading_zeros() as usize;
+        let rank = if self.reverse { highest - bit } else { bit };
+        let age = self.progress - rank as f32 * self.delay;
+        // A pulse timestamp and its per-bit delay round independently.
+        if age.abs() <= f32::EPSILON {
+            return 1.;
+        }
+        if age < 0. {
+            return 0.;
+        }
+        // Leave enough time for even the last bit of a wrapping write to fade.
+        let fade = 1. - highest as f32 * self.delay;
+        (1. - age / fade).max(0.)
+    }
+}
+
+fn ripple(app: &App, addr: usize, value: u8) -> Option<Ripple> {
+    let rewind = app.motion.rewind();
+    let (change, progress, delay) = if let Some((event, t)) = rewind {
+        if event.ptr_before != addr {
+            return None;
+        }
+        (event.change, t, 0.1)
+    } else {
+        let pulse = app.motion.iter().rev().find(|p| {
+            p.event.ptr_after == addr
+                && matches!(p.event.change, Change::Write { .. } | Change::Input { .. })
+        })?;
+        // At 4/s peaks are 18 ms apart (10% of a write). At 16/s the
+        // whole carry fits in one frame. Fast writes flash together.
+        let delay = if pulse.is_fast() {
+            0.
+        } else {
+            0.1 * 4. / pulse.rate as f32
+        };
+        let progress = match pulse.event.change {
+            Change::Input { .. } => {
+                pulse.age.as_secs_f32() / if pulse.is_fast() { 0.1 } else { 0.18 }
+            }
+            _ => pulse.progress(),
+        };
+        (pulse.event.change, progress, delay)
+    };
+    let (before, after, delay) = match change {
+        Change::Write { before, after } => (before, after, delay),
+        Change::Input { before, after, .. } => (before, after, 0.),
+        _ => return None,
+    };
+    let reverse = rewind.is_some();
+    let target = if reverse { before } else { after };
+    if before == after || value != target {
+        return None;
+    }
+    Some(Ripple {
+        changed: before ^ after,
+        color: app.theme.change(change),
+        progress,
+        delay,
+        reverse,
+    })
 }
 
 #[cfg(test)]
@@ -202,6 +250,31 @@ mod tests {
         for y in [0, 6, 7] {
             assert_eq!(eof[(2, y)].bg, app.theme.io);
         }
+    }
+
+    #[test]
+    fn packed_rows_keep_each_half_independent_and_settle_without_motion() {
+        let mut app = example(",+", &[15]);
+        step(&mut app, 4);
+        step(&mut app, 4);
+        let first = draw(&app, 4);
+        let low = &first[(2, 3)];
+        assert_eq!(low.symbol(), "▀");
+        assert_eq!(low.fg, app.theme.panel);
+        assert_eq!(low.bg, app.theme.add);
+        assert_eq!(first[(5, 1)].symbol(), "▄");
+        assert_eq!(first[(5, 1)].fg, app.theme.active);
+        app.motion.elapse(Duration::from_millis(18));
+        let second = draw(&app, 4);
+        assert_eq!(second[(2, 3)].fg, app.theme.add);
+        assert_ne!(second[(2, 3)].bg, app.theme.add);
+        app.motion.elapse(Duration::from_millis(54));
+        assert_eq!(draw(&app, 4)[(5, 1)].fg, app.theme.flash);
+        app.motion.set_enabled(false);
+        let settled = draw(&app, 4);
+        assert_eq!(settled[(5, 1)].fg, app.theme.active);
+        assert_eq!(settled[(2, 3)].symbol(), " ");
+        assert_eq!(settled[(2, 3)].bg, app.theme.panel);
     }
 
     #[test]

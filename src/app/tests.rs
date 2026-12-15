@@ -1809,6 +1809,50 @@ fn help_keeps_actions_aligned_when_scrolling_to_the_longest_key() {
 }
 
 #[test]
+fn bits_rewind_lights_the_highest_changed_bit_first_and_stops_on_replay() {
+    let mut app = test_app("++++++++");
+    app.view = View::Bits;
+    for _ in 0..8 {
+        press(&mut app, KeyCode::Right);
+    }
+    press(&mut app, KeyCode::Left);
+    assert_eq!(app.interpreter.memory(), &[7]);
+    let start = playback_frame(&app);
+    assert_eq!(start[(2, 9)].bg, app.theme.add);
+    assert_eq!(start[(40, 10)].fg, app.theme.active);
+    for y in 10..=12 {
+        app.motion.elapse(Duration::from_millis(20));
+        let frame = playback_frame(&app);
+        assert_eq!(frame[(40, y)].fg, app.theme.flash);
+        assert_eq!(frame[(40, 8)].bg, app.theme.panel);
+    }
+    press(&mut app, KeyCode::Right);
+    assert_eq!(app.interpreter.memory(), &[8]);
+    let replay = playback_frame(&app);
+    assert_eq!(replay[(40, 9)].fg, app.theme.active);
+    assert_eq!(replay[(2, 12)].bg, app.theme.add);
+    press(&mut app, KeyCode::Left);
+    app.motion.elapse(Duration::from_millis(200));
+    assert_eq!(playback_frame(&app)[(40, 12)].fg, app.theme.active);
+    assert!(!app.motion.active());
+}
+
+#[test]
+fn bits_undoing_eof_restores_all_changed_bits_together() {
+    let mut app = test_app(",,");
+    app.interpreter.set_input(&[0x81]);
+    app.view = View::Bits;
+    press(&mut app, KeyCode::Right);
+    press(&mut app, KeyCode::Right);
+    press(&mut app, KeyCode::Left);
+    let frame = playback_frame(&app);
+    assert_eq!(frame[(40, 7)].fg, app.theme.flash);
+    assert_eq!(frame[(40, 14)].fg, app.theme.flash);
+    assert_eq!(frame[(40, 8)].bg, app.theme.panel);
+    assert_eq!(app.interpreter.input_pos(), 1);
+}
+
+#[test]
 fn monochrome_packed_bits_show_the_committed_value_during_flashes() {
     let mut app = test_app("++++");
     app.monochrome = true;
