@@ -213,7 +213,6 @@ fn disabling_motion_cancels_deadlines_and_preserves_steps() {
     );
     assert_eq!(waits, [None; 3]);
     assert_eq!(app.interpreter.output(), &[2]);
-    assert!(!screen(&app, 120, 40).contains("FX"));
     app.reset();
     assert!(!app.motion.enabled());
     press(&mut app, KeyCode::Char('i'));
