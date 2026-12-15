@@ -1854,6 +1854,26 @@ fn heatmap_rewind_inside_one_bin_preserves_the_marker_and_settles() {
 }
 
 #[test]
+fn heatmap_labels_the_current_address_range_only_when_it_fits() {
+    let mut app = heatmap_app(&">".repeat(47), DEFAULT_CELLS);
+    assert!(screen(&app, 80, 24).contains("HEATMAP  Bin 0-46"));
+    for _ in 0..47 {
+        press(&mut app, KeyCode::Right);
+    }
+    assert!(screen(&app, 80, 24).contains("HEATMAP  Bin 47-93"));
+    assert!(screen(&app, 80, 24).contains("◆1 hit"));
+    press(&mut app, KeyCode::Left);
+    assert!(screen(&app, 80, 24).contains("HEATMAP  Bin 0-46"));
+    let narrow = screen(&app, 60, 18);
+    assert!(!narrow.contains("  Bin "));
+    assert!(narrow.contains("HEATMAP"));
+    assert!(narrow.contains("cells/bin ◆46 hits"));
+    assert!(screen(&app, 48, 18).contains("125 cells/bin  Bin 0-124"));
+    assert!(!screen(&app, 24, 18).contains("  Bin "));
+    assert!(!screen(&heatmap_app("+", 16), 80, 24).contains("  Bin "));
+}
+
+#[test]
 fn heatmap_tracks_destinations_through_rewind_resize_and_reset() {
     let program = Program::parse("+>>+<".into()).unwrap();
     let mut app = App::new(Interpreter::new(program, b"", 3, false).unwrap(), false);

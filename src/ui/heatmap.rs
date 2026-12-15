@@ -1,6 +1,7 @@
 use ratatui::{Frame, layout::Rect, style::Stylize, text::Line};
 
 use super::{App, Layout, band, glow};
+use crate::app::RECENT_LIMIT;
 
 #[derive(Clone, Copy, Default)]
 struct Bin {
@@ -28,6 +29,13 @@ impl Heatmap {
 
     fn bin(&self, addr: usize) -> usize {
         (addr as u64 * self.bins.len() as u64 / self.cells as u64) as usize
+    }
+
+    // Invert the floor division in bin(). Uneven bins can differ by one cell.
+    fn bounds(&self, bin: usize) -> (usize, usize) {
+        let start =
+            |i: usize| (i as u64 * self.cells as u64).div_ceil(self.bins.len() as u64) as usize;
+        (start(bin), start(bin + 1) - 1)
     }
 
     // Project motion onto the current grid each frame. Only history sets hit counts.
@@ -87,6 +95,53 @@ impl Heatmap {
     }
 }
 
+fn render_title(f: &mut Frame, title: Rect, app: &App, map: &Heatmap, current: usize) {
+    let theme = &app.theme;
+    let hits = map.bins[current].hits;
+    let last = map.cells - 1;
+    let range = format!("{} 0-{last}", super::step_count(app.recent().count()));
+    let unit = map.unit();
+
+    // Reserve room for the largest address and count so the label stays
+    // visible as the pointer moves. Single-cell bins need no extra label.
+    let fixed = if title.height == 2 {
+        unit.len()
+    } else {
+        format!(" HEATMAP  {RECENT_LIMIT} steps 0-{last} {unit} ◆{RECENT_LIMIT} hits ")
+            .chars()
+            .count()
+    };
+    let required = fixed + "  Bin -".len() + 2 * last.to_string().len();
+    let bin = if map.bins.len() < map.cells && required <= usize::from(title.width) {
+        let (lo, hi) = map.bounds(current);
+        if lo == hi {
+            format!("  Bin {lo}")
+        } else {
+            format!("  Bin {lo}-{hi}")
+        }
+    } else {
+        String::new()
+    };
+
+    if title.height == 2 {
+        for (row, text) in title
+            .rows()
+            .zip([format!("{range} ◆{hits}"), format!("{unit}{bin}")])
+        {
+            f.render_widget(Line::from(text).fg(theme.muted).bg(theme.panel), row);
+        }
+    } else {
+        let noun = if hits == 1 { "hit" } else { "hits" };
+        band(
+            f,
+            theme,
+            title,
+            &format!("HEATMAP{bin}"),
+            format!("{range} {unit} ◆{hits} {noun}"),
+        );
+    }
+}
+
 pub(super) fn render(f: &mut Frame, parts: &Layout, app: &App) {
     let theme = &app.theme;
     let mut grid = parts.trace;
@@ -113,27 +168,7 @@ pub(super) fn render(f: &mut Frame, parts: &Layout, app: &App) {
     );
     let current = map.bin(app.interpreter.current_ptr());
     map.illuminate(app, current);
-    let hits = map.bins[current].hits;
-    let range = format!(
-        "{} 0-{}",
-        super::step_count(app.recent().count()),
-        cells - 1
-    );
-    let marker = format!("◆{hits}");
-    if title.height == 2 {
-        for (row, text) in title.rows().zip([format!("{range} {marker}"), map.unit()]) {
-            f.render_widget(Line::from(text).fg(theme.muted).bg(theme.panel), row);
-        }
-    } else {
-        let unit = if hits == 1 { "hit" } else { "hits" };
-        band(
-            f,
-            theme,
-            title,
-            "HEATMAP",
-            format!("{range} {} {marker} {unit}", map.unit()),
-        );
-    }
+    render_title(f, title, app, &map, current);
 
     // Stretch small tapes over the available area without duplicating visits.
     let buf = f.buffer_mut();
@@ -187,6 +222,22 @@ pub(super) fn render(f: &mut Frame, parts: &Layout, app: &App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bin_bounds_include_exactly_the_addresses_mapped_to_each_bin() {
+        for (cells, slots) in [(10, 3), (10, 9), (2, 100), (30_000, 640), (1 << 24, 640)] {
+            let map = Heatmap::new(cells, slots, std::iter::empty());
+            let mut next = 0;
+            for bin in 0..map.bins.len() {
+                let (first, last) = map.bounds(bin);
+                assert_eq!(first, next);
+                assert_eq!(map.bin(first), bin);
+                assert_eq!(map.bin(last), bin);
+                next = last + 1;
+            }
+            assert_eq!(next, cells);
+        }
+    }
 
     #[test]
     fn bins_cover_uneven_tapes_and_both_edges() {
