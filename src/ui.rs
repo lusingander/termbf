@@ -27,7 +27,7 @@ use crate::{
     app::{App, Scene, State, View},
     interpreter::Change,
     theme::ColorTheme,
-    widget::memory::{Memory, ascii},
+    widget::memory::{Memory, TapeWindow, ascii},
 };
 use source::source_text;
 
@@ -36,6 +36,7 @@ pub fn too_small(size: Size) -> bool {
 }
 
 struct Layout {
+    window: TapeWindow,
     header: Rect,
     footer: Rect,
     source: Rect,
@@ -53,6 +54,13 @@ struct Layout {
 impl Layout {
     fn new(size: Size, app: &App) -> Self {
         let Size { width, height } = size;
+        let mut window = app.tape_window(width);
+        if app.view == View::Tape {
+            // Keep each address in the same column as the pointer changes rows.
+            // Other views still use the sliding window tracked by the app.
+            let ptr = app.interpreter.current_ptr();
+            window.base = ptr - ptr % window.count;
+        }
         let normal = width >= 60 && height >= 18;
         let debug = u16::from(app.debug && height >= 12);
         let input = u16::from(
@@ -88,6 +96,7 @@ impl Layout {
             area
         };
         Self {
+            window,
             header: Rect::new(0, 0, width, header),
             footer: Rect::new(0, height - footer, width, footer),
             source: rows(source),
@@ -169,7 +178,7 @@ fn render_content(f: &mut Frame, app: &App) {
     let vm = &app.interpreter;
     let memory = Memory {
         theme,
-        window: app.tape_window(area.width),
+        window: parts.window,
         bytes: vm.memory(),
         format: app.value_format,
         ptr: vm.current_ptr(),

@@ -28,7 +28,7 @@ fn pointer_trail(buf: &mut Buffer, parts: &Layout, app: &App) {
         return;
     }
     let theme = &app.theme;
-    let window = app.tape_window(parts.tape.width);
+    let window = parts.window;
     let y = parts.tape.bottom() - 2;
     for (pulse, fade) in app.motion.trail() {
         let (Some(from), Some(to)) = (
@@ -77,7 +77,7 @@ fn rewind_move(buf: &mut Buffer, parts: &Layout, app: &App, from: u16, x: u16, t
 pub(super) fn tape(buf: &mut Buffer, parts: &Layout, app: &App) {
     pointer_trail(buf, parts, app);
     let theme = &app.theme;
-    let window = app.tape_window(parts.tape.width);
+    let window = parts.window;
     let reverse = app.motion.rewind().is_some();
     for (event, t) in app.motion.effects() {
         let addr = if reverse {
@@ -146,7 +146,7 @@ pub(super) fn transfers(
     gap: std::ops::Range<u16>,
 ) {
     let theme = &app.theme;
-    let window = app.tape_window(parts.tape.width);
+    let window = parts.window;
     let output = app
         .motion
         .iter()
@@ -237,7 +237,7 @@ pub(super) fn transfers(
 
 pub(super) fn transition(buf: &mut Buffer, parts: &Layout, app: &App) {
     let theme = &app.theme;
-    let window = app.tape_window(parts.tape.width);
+    let window = parts.window;
     let x = window.center(app.interpreter.current_ptr()).unwrap();
     if matches!(app.state, State::Error(_)) {
         let color = match app.motion.scene() {

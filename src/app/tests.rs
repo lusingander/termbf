@@ -1553,6 +1553,32 @@ fn decimal_highlights_cover_all_three_digits_on_writes_and_errors() {
 }
 
 #[test]
+fn tape_keeps_columns_aligned_through_partial_rows_and_view_switches() {
+    let program = Program::parse(">".repeat(16)).unwrap();
+    let mut app = App::new(Interpreter::new(program, b"", 17, false).unwrap(), false);
+    app.view = View::Tape;
+    app.motion.set_enabled(false);
+    for ptr in 0..=16 {
+        let frame = playback_frame(&app);
+        for addr in 0..17 {
+            let x = 5 + (addr % 8) * 10;
+            let y = 9 + (addr / 8) * 2;
+            let label = format!("{}{}", frame[(x - 1, y)].symbol(), frame[(x, y)].symbol());
+            assert_eq!(label, format!("{addr:02}"));
+            assert_eq!(frame[(x, y)].bg == app.theme.active, addr == ptr);
+        }
+        assert_eq!(frame[(15, 13)].symbol(), " ");
+        if ptr < 16 {
+            press(&mut app, KeyCode::Right);
+        }
+    }
+    app.view = View::Trace;
+    assert_eq!(playback_frame(&app)[(75, 13)].bg, app.theme.active);
+    app.view = View::Tape;
+    assert_eq!(playback_frame(&app)[(5, 13)].bg, app.theme.active);
+}
+
+#[test]
 fn heatmap_tracks_destinations_through_rewind_resize_and_reset() {
     let program = Program::parse("+>>+<".into()).unwrap();
     let mut app = App::new(Interpreter::new(program, b"", 3, false).unwrap(), false);

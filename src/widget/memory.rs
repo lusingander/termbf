@@ -95,7 +95,11 @@ impl Memory<'_> {
     pub fn render_neighbors(&self, buf: &mut Buffer, extra: Rect, current: &mut Rect) {
         let cols = self.window.count;
         let before = self.window.base.div_ceil(cols);
-        let after = (self.bytes.len() - self.window.base - cols).div_ceil(cols);
+        let after = self
+            .bytes
+            .len()
+            .saturating_sub(self.window.base + cols)
+            .div_ceil(cols);
         let rows = usize::from(extra.height / 2).min(before + after);
         let above = (rows / 2).max(rows.saturating_sub(after)).min(before);
         current.y = extra.bottom() - ((rows - above) * 2) as u16;
