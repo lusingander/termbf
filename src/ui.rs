@@ -10,6 +10,7 @@ pub(crate) mod help;
 mod keys;
 mod output;
 mod source;
+mod tape;
 mod trace;
 pub use output::OutputView;
 
@@ -225,6 +226,9 @@ fn render_content(f: &mut Frame, app: &App) {
     }
     f.render_widget(memory, parts.tape);
     glow::tape(f.buffer_mut(), &parts, app);
+    if app.view == View::Tape && !app.monochrome {
+        tape::render(f.buffer_mut(), &parts, app);
+    }
     render_detail(f, parts.detail, app);
     if parts.input.height > 0 {
         render_input(f, parts.input, app);

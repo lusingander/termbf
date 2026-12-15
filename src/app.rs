@@ -409,7 +409,10 @@ impl App {
                 }
             }
             key_code!(KeyCode::Right) => self.step_forward(),
-            key_code_char!('m') => self.view = self.view.next(),
+            key_code_char!('m') => {
+                self.motion.clear_writes();
+                self.view = self.view.next();
+            }
             key_code_char!('v') => self.value_format = self.value_format.next(),
             key_code_char!('r') => self.reset_playback(),
             key_code_char!('e') | key_code_char!('i') => {
@@ -482,6 +485,9 @@ impl App {
                     4
                 };
                 self.motion.start(event, base != self.tape_base, rate);
+                if self.view == View::Tape && !self.monochrome {
+                    self.motion.record_write(event);
+                }
                 self.history
                     .record(event, self.interpreter.total_step_count());
                 if !self.interpreter.end() {

@@ -1579,6 +1579,81 @@ fn tape_keeps_columns_aligned_through_partial_rows_and_view_switches() {
 }
 
 #[test]
+fn tape_write_glow_tracks_values_across_rows_and_formats() {
+    let program = Program::parse(">>>>>>>+>-".into()).unwrap();
+    let mut app = App::new(
+        Interpreter::new(program, b"", DEFAULT_CELLS, false).unwrap(),
+        false,
+    );
+    app.view = View::Tape;
+    for _ in 0..7 {
+        press(&mut app, KeyCode::Right);
+    }
+    app.motion.clear();
+    press(&mut app, KeyCode::Right);
+    let write = playback_frame(&app);
+    assert_eq!(write[(75, 5)].bg, app.theme.active);
+    assert_eq!(write[(75, 6)].bg, app.theme.add);
+    press(&mut app, KeyCode::Right);
+    press(&mut app, KeyCode::Right);
+    app.motion.elapse(Duration::from_millis(200));
+    let after = playback_frame(&app);
+    assert_eq!(after[(75, 6)].symbol(), "1");
+    assert_ne!(after[(75, 6)].bg, app.theme.background);
+    assert_eq!(after[(75, 5)].fg, app.theme.muted);
+    assert_eq!(after[(5, 7)].bg, app.theme.active);
+    assert_ne!(after[(5, 8)].bg, app.theme.active);
+    press(&mut app, KeyCode::Char('v'));
+    let dec = playback_frame(&app);
+    assert_eq!(dec[(6, 8)].symbol(), "5");
+    assert_eq!(dec[(4, 8)].bg, dec[(6, 8)].bg);
+    assert_eq!(dec[(77, 6)].bg, dec[(75, 6)].bg);
+    press(&mut app, KeyCode::Char('v'));
+    let ascii = playback_frame(&app);
+    assert_eq!(ascii[(5, 8)].symbol(), ".");
+    assert_eq!(ascii[(4, 8)].bg, app.theme.active);
+    assert_eq!(ascii[(77, 6)].bg, app.theme.background);
+    app.motion.elapse(Duration::from_millis(200));
+    assert!(!app.motion.active());
+    assert_eq!(playback_frame(&app)[(75, 6)].bg, app.theme.background);
+}
+
+#[test]
+fn tape_refreshes_each_written_address_and_clears_stale_glows() {
+    let program = Program::parse("+,>,,>,".into()).unwrap();
+    let mut app = App::new(
+        Interpreter::new(program, b"ABBC", DEFAULT_CELLS, false).unwrap(),
+        false,
+    );
+    app.view = View::Tape;
+    for _ in 0..4 {
+        press(&mut app, KeyCode::Right);
+    }
+    let changes: Vec<_> = app
+        .motion
+        .writes()
+        .map(|(addr, change, _)| (addr, app.theme.change(change)))
+        .collect();
+    assert_eq!(changes, [(0, app.theme.io), (1, app.theme.io)]);
+    // Reading the same byte leaves the value unchanged.
+    press(&mut app, KeyCode::Right);
+    assert_eq!(app.motion.writes().count(), 1);
+    press(&mut app, KeyCode::Char('m'));
+    assert_eq!(app.motion.writes().count(), 0);
+    app.view = View::Tape;
+    press(&mut app, KeyCode::Right);
+    press(&mut app, KeyCode::Right);
+    press(&mut app, KeyCode::Left);
+    assert_eq!(app.motion.writes().count(), 0);
+    let restored = playback_frame(&app);
+    assert_eq!(restored[(25, 6)].bg, app.theme.active);
+    assert_eq!(restored[(25, 7)].bg, app.theme.io);
+    app.motion.set_enabled(false);
+    press(&mut app, KeyCode::Right);
+    assert!(!app.motion.active());
+}
+
+#[test]
 fn heatmap_tracks_destinations_through_rewind_resize_and_reset() {
     let program = Program::parse("+>>+<".into()).unwrap();
     let mut app = App::new(Interpreter::new(program, b"", 3, false).unwrap(), false);

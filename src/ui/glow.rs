@@ -88,6 +88,12 @@ pub(super) fn tape(buf: &mut Buffer, parts: &Layout, app: &App) {
         let Some(x) = window.center(addr) else {
             continue;
         };
+        if app.view == View::Tape
+            && matches!(event.change, Change::Write { .. } | Change::Input { .. })
+        {
+            // Tape colors just the value, including on neighboring rows.
+            continue;
+        }
         let active = addr == app.interpreter.current_ptr();
         let base = if active { theme.active } else { theme.panel };
         let mut color = theme.change(event.change);

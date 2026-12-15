@@ -6,6 +6,7 @@ use crate::interpreter::{Change, StepEvent};
 const TRAIL_DURATION: Duration = Duration::from_millis(320);
 const TRAIL_STEPS: usize = 12;
 const FAST_RATE: u64 = 48;
+const WRITE_GLOW: Duration = Duration::from_millis(400);
 
 #[derive(Clone, Copy)]
 pub struct Pulse {
@@ -67,6 +68,8 @@ impl Scene {
 #[derive(Default)]
 pub struct Motion {
     pulses: Vec<Pulse>,
+    // Tape keeps a value tint after the normal instruction pulse has ended.
+    writes: Vec<(usize, Change, Duration)>,
     disabled: bool,
     scene: Option<(Scene, Duration)>,
 }
@@ -82,7 +85,7 @@ impl Motion {
     }
 
     pub fn active(&self) -> bool {
-        self.scene.is_some() || !self.pulses.is_empty()
+        self.scene.is_some() || !self.pulses.is_empty() || !self.writes.is_empty()
     }
 
     pub fn transition(&mut self, scene: Scene) {
@@ -138,8 +141,38 @@ impl Motion {
             })
     }
 
+    pub fn record_write(&mut self, event: StepEvent) {
+        let (Change::Write { before, after } | Change::Input { before, after, .. }) = event.change
+        else {
+            return;
+        };
+        if self.disabled {
+            return;
+        }
+        self.writes.retain(|&(addr, _, _)| addr != event.ptr_after);
+        if before != after {
+            self.writes
+                .push((event.ptr_after, event.change, Duration::ZERO));
+        }
+    }
+
+    pub fn clear_writes(&mut self) {
+        self.writes.clear();
+    }
+
+    pub fn writes(&self) -> impl Iterator<Item = (usize, Change, f32)> {
+        self.writes.iter().map(|&(addr, change, age)| {
+            (
+                addr,
+                change,
+                1. - age.as_secs_f32() / WRITE_GLOW.as_secs_f32(),
+            )
+        })
+    }
+
     pub fn clear(&mut self) {
         self.interrupt();
+        self.writes.clear();
         self.pulses.clear();
     }
 
@@ -157,6 +190,10 @@ impl Motion {
                 self.scene = None;
             }
         }
+        self.writes.retain_mut(|(_, _, age)| {
+            *age += elapsed;
+            *age < WRITE_GLOW
+        });
         self.pulses.retain_mut(|pulse| {
             if !pulse.pending {
                 pulse.age += elapsed;

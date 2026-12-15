@@ -59,7 +59,7 @@ impl ValueFormat {
         }
     }
 
-    fn label(self, value: u8) -> String {
+    pub(crate) fn label(self, value: u8) -> String {
         match self {
             Self::Hex => format!("{value:02X}"),
             Self::Decimal => format!("{value:3}"),
