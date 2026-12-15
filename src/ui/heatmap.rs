@@ -35,6 +35,20 @@ impl Heatmap {
         if app.monochrome {
             return;
         }
+        if let Some((event, t)) = app.motion.rewind() {
+            // History and the marker are already restored. Pass the light
+            // between the two bins, even across a row break.
+            let from = self.bin(event.ptr_after);
+            let arrival = 1. - (2. * t - 1.).abs();
+            if from != current {
+                self.bins[from].light = 0.65 * (1. - t * 2.).max(0.);
+                self.bins[current].light = arrival;
+            } else {
+                self.bins[current].light = 0.65 * arrival;
+            }
+            return;
+        }
+
         for (pulse, fade) in app.motion.trail() {
             let from = self.bin(pulse.event.ptr_before);
             if from != current && from != self.bin(pulse.event.ptr_after) {

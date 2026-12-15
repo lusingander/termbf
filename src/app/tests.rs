@@ -1809,6 +1809,51 @@ fn heatmap_shows_activity_on_solid_blocks_and_limits_fast_flashes() {
 }
 
 #[test]
+fn heatmap_rewind_returns_light_across_rows_without_restoring_the_undone_visit() {
+    let mut app = heatmap_app(&">".repeat(80), 640);
+    for _ in 0..80 {
+        press(&mut app, KeyCode::Right);
+    }
+    press(&mut app, KeyCode::Left);
+    let start = playback_frame(&app);
+    assert_eq!(start[(79, 5)].symbol(), "◆");
+    assert_eq!(start[(79, 5)].fg, app.theme.active);
+    assert_eq!(start[(0, 6)].symbol(), "·");
+    assert_ne!(start[(0, 6)].bg, app.theme.background);
+    assert_eq!(start[(78, 5)].bg, app.theme.background);
+    app.motion.elapse(Duration::from_millis(100));
+    let arrival = playback_frame(&app);
+    assert_eq!(arrival[(79, 5)].fg, app.theme.flash);
+    assert_eq!(arrival[(0, 6)].bg, app.theme.background);
+    press(&mut app, KeyCode::Right);
+    let replay = playback_frame(&app);
+    assert_eq!(replay[(0, 6)].symbol(), "◆");
+    assert_eq!(replay[(0, 6)].fg, app.theme.flash);
+    assert!(app.motion.rewind().is_none());
+}
+
+#[test]
+fn heatmap_rewind_inside_one_bin_preserves_the_marker_and_settles() {
+    let mut app = heatmap_app("+>", DEFAULT_CELLS);
+    press(&mut app, KeyCode::Right);
+    press(&mut app, KeyCode::Right);
+    press(&mut app, KeyCode::Left);
+    app.motion.elapse(Duration::from_millis(100));
+    let arrival = playback_frame(&app);
+    assert_eq!(arrival[(0, 5)].symbol(), "◆");
+    assert_ne!(arrival[(0, 5)].fg, app.theme.active);
+    assert_ne!(arrival[(0, 5)].fg, app.theme.flash);
+    assert!(screen(&app, 80, 24).contains("◆1 hit"));
+    app.motion.elapse(Duration::from_millis(100));
+    let settled = playback_frame(&app);
+    assert_eq!(settled[(0, 5)].fg, app.theme.active);
+    app.motion.set_enabled(false);
+    press(&mut app, KeyCode::Right);
+    press(&mut app, KeyCode::Left);
+    assert_eq!(playback_frame(&app), settled);
+}
+
+#[test]
 fn heatmap_tracks_destinations_through_rewind_resize_and_reset() {
     let program = Program::parse("+>>+<".into()).unwrap();
     let mut app = App::new(Interpreter::new(program, b"", 3, false).unwrap(), false);
