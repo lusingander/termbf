@@ -1495,7 +1495,7 @@ dependencies = [
 
 [[package]]
 name = "termbf"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "clap",
  "laurier",
