@@ -158,9 +158,11 @@ mod tests {
         // The first pass skips [-], the second enters it.
         let program = Program::parse("++[>[-]+<-]".into()).unwrap();
         let mut vm = Interpreter::new(program, b"", 2, false).unwrap();
-        while let Some(event) = vm.step().unwrap() {
+        for _ in 0..17 {
+            let event = vm.step().unwrap().unwrap();
             history.record(event, vm.total_step_count());
         }
+        assert!(vm.end());
         let echo = history
             .loop_echo(vm.total_step_count(), Some(0))
             .unwrap()
@@ -177,9 +179,11 @@ mod tests {
         let mut history = History::new(2);
         let program = Program::parse("+".repeat(RECENT_LIMIT + 5)).unwrap();
         let mut vm = Interpreter::new(program, b"", 1, false).unwrap();
-        while let Some(event) = vm.step().unwrap() {
+        for _ in 0..RECENT_LIMIT + 5 {
+            let event = vm.step().unwrap().unwrap();
             history.record(event, vm.total_step_count());
         }
+        assert!(vm.end());
         assert_eq!(history.events.len(), RECENT_LIMIT + 2);
         for _ in 0..2 {
             vm.undo(history.pop_undo().unwrap());

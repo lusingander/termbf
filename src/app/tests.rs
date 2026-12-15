@@ -631,11 +631,6 @@ fn trace_projects_recent_moves_above_the_resized_tape() {
 fn nested_iteration_counts_survive_skips_exits_and_rewind() {
     let program = Program::parse("++[>++[-][]<-]".into()).unwrap();
     let mut app = App::new(Interpreter::new(program, b"", 2, false).unwrap(), false);
-    let mut counts = vec![None];
-    while app.state != State::Done {
-        app.advance(State::Paused);
-        counts.push(app.iteration());
-    }
     // Each outer pass starts a fresh inner loop. The empty loop is skipped.
     let mut expected = vec![None, None, None, Some(1)];
     for outer in 1..=2 {
@@ -644,8 +639,13 @@ fn nested_iteration_counts_survive_skips_exits_and_rewind() {
         expected.extend([Some(outer); 4]);
         expected.push((outer == 1).then_some(2));
     }
-    assert_eq!(counts, expected);
-    for count in counts.into_iter().rev().skip(1) {
+    assert_eq!(app.iteration(), expected[0]);
+    for &count in &expected[1..] {
+        app.advance(State::Paused);
+        assert_eq!(app.iteration(), count);
+    }
+    assert_eq!(app.state, State::Done);
+    for count in expected.into_iter().rev().skip(1) {
         app.step_back().unwrap();
         assert_eq!(app.iteration(), count);
     }
@@ -1206,11 +1206,12 @@ fn left_retraces_echo_input_branches_and_output_from_done() {
     let mut app = test_app(include_str!("../../bf/echo.bf"));
     app.interpreter.set_input(b"Rust");
     let mut states = Vec::new();
-    while app.state != State::Done {
+    for _ in 0..14 {
+        assert!(!matches!(app.state, State::Done | State::Error(_)));
         states.push((app.interpreter.input_pos(), screen(&app, 80, 24)));
         press(&mut app, KeyCode::Right);
     }
-    assert_eq!(states.len(), 14);
+    assert_eq!(app.state, State::Done);
     assert_eq!(app.interpreter.output(), b"Rust");
     for (pos, view) in states.into_iter().rev() {
         press(&mut app, KeyCode::Left);

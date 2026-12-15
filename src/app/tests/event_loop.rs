@@ -224,13 +224,14 @@ fn disabling_motion_cancels_deadlines_and_preserves_steps() {
 
 #[test]
 fn fast_frames_keep_each_visited_cell_and_coalesce_repeated_activity() {
-    for rate in [48, 160] {
+    for (rate, increases) in [(48, 1), (160, 2)] {
         let program = Program::parse(">>><++..".into()).unwrap();
         let vm = Interpreter::new(program, b"", DEFAULT_CELLS, false).unwrap();
         let mut app = App::new(vm, false);
-        while app.speed.rate() < rate {
+        for _ in 0..increases {
             app.speed.faster();
         }
+        assert_eq!(app.speed.rate(), rate);
         for _ in 0..8 {
             app.motion.elapse(Duration::from_secs(1) / rate as u32);
             app.advance(State::Running);
@@ -257,7 +258,7 @@ fn replay_has_the_same_result_at_every_rate_with_or_without_motion() {
     let source = std::fs::read_to_string("bf/termbf.bf").unwrap();
     let mut expected = None;
     for fps in [30, 60] {
-        for rate in [4, 16, 48, 160] {
+        for (rate, increases) in [(4, 0), (16, 0), (48, 1), (160, 2)] {
             for enabled in [false, true] {
                 let vm = Interpreter::new(Program::parse(source.clone()).unwrap(), b"", 8, false)
                     .unwrap();
@@ -268,9 +269,10 @@ fn replay_has_the_same_result_at_every_rate_with_or_without_motion() {
                 if rate == 4 {
                     app.speed.slower();
                 }
-                while app.speed.rate() < rate {
+                for _ in 0..increases {
                     app.speed.faster();
                 }
+                assert_eq!(app.speed.rate(), rate);
                 let start = Instant::now();
                 let now = Cell::new(start);
                 let mut started = false;
