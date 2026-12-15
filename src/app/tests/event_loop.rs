@@ -376,33 +376,43 @@ fn view_changes_preserve_playback_deadlines_and_survive_reset() {
 fn paste_is_a_single_edit_and_cannot_answer_the_menu_or_run_commands() {
     let mut app = test_app(",.");
     let paste = || Some(Event::Paste("q ?mi\r\nあ\re\u{301}".into()));
-    script(
-        &mut app,
-        [
-            (0, paste()),
-            (0, key(KeyCode::Char('i'))),
-            (0, paste()),
-            (
-                0,
-                Some(Event::Key(KeyEvent::new(
-                    KeyCode::Char('z'),
-                    KeyModifiers::CONTROL,
-                ))),
-            ),
-            (
-                0,
-                Some(Event::Key(KeyEvent::new(
-                    KeyCode::Char('y'),
-                    KeyModifiers::CONTROL,
-                ))),
-            ),
-            (0, key(KeyCode::Esc)),
-            (0, Some(Event::Paste("d".into()))),
-            (0, key(KeyCode::Char('a'))),
-            (0, key(KeyCode::Char('q'))),
-        ],
-    );
-    assert_eq!(app.interpreter.input(), "q ?mi\nあ\ne\u{301}".as_bytes());
+    let ctrl = |ch| {
+        Some(Event::Key(KeyEvent::new(
+            KeyCode::Char(ch),
+            KeyModifiers::CONTROL,
+        )))
+    };
+    let mut inputs = [
+        paste(),
+        key(KeyCode::Char('i')),
+        paste(),
+        ctrl('z'),
+        ctrl('y'),
+        key(KeyCode::Esc),
+        Some(Event::Paste("d".into())),
+        key(KeyCode::Char('a')),
+        key(KeyCode::Char('q')),
+    ]
+    .into_iter();
+    let mut drafts = Vec::new();
+    let now = Instant::now();
+    app.run(
+        30,
+        || now,
+        |_| Ok(inputs.next().expect("unexpected wait")),
+        |app| {
+            if let Some(draft) = &app.editor {
+                drafts.push(draft.text.clone());
+            }
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert!(inputs.next().is_none());
+    let text = "q ?mi\nあ\ne\u{301}";
+    drafts.dedup();
+    assert_eq!(drafts, ["", text, "", text]);
+    assert_eq!(app.interpreter.input(), text.as_bytes());
     assert_eq!(app.state, State::Ready);
     assert_eq!(app.view, View::Trace);
 }
