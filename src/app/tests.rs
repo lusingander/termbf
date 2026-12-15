@@ -1730,6 +1730,84 @@ fn fast_tape_trails_follow_visible_rows_without_overwriting_labels() {
     assert!(!screen(&app, 60, 18).contains('─'));
 }
 
+fn heatmap_app(source: &str, cells: usize) -> App {
+    let program = Program::parse(source.into()).unwrap();
+    let mut app = App::new(Interpreter::new(program, b"", cells, false).unwrap(), false);
+    app.view = View::Heatmap;
+    app
+}
+
+#[test]
+fn heatmap_fades_departures_without_altering_visit_counts_or_density() {
+    let mut app = heatmap_app("+>", 16);
+    press(&mut app, KeyCode::Right);
+    press(&mut app, KeyCode::Right);
+    let start = playback_frame(&app);
+    assert_eq!(start[(2, 9)].symbol(), "░");
+    assert_ne!(start[(2, 9)].bg, app.theme.background);
+    assert_eq!(start[(7, 9)].symbol(), "◆");
+    assert_eq!(start[(7, 9)].fg, app.theme.flash);
+    assert_ne!(start[(7, 9)].bg, start[(5, 5)].bg);
+    assert_eq!(start[(12, 9)].bg, app.theme.background);
+    app.motion.elapse(Duration::from_millis(150));
+    let fading = playback_frame(&app);
+    assert_eq!(fading[(7, 9)].fg, app.theme.active);
+    assert_ne!(fading[(2, 9)].bg, start[(2, 9)].bg);
+    assert_ne!(fading[(2, 9)].bg, app.theme.background);
+    app.motion.elapse(Duration::from_millis(170));
+    let settled = playback_frame(&app);
+    assert_eq!(settled[(2, 9)].bg, app.theme.background);
+    assert_eq!(settled[(7, 9)].bg, app.theme.background);
+    for y in 4..13 {
+        for x in 0..80 {
+            assert_eq!(start[(x, y)].symbol(), settled[(x, y)].symbol());
+        }
+    }
+    assert!(screen(&app, 80, 24).contains("◆1 hit"));
+}
+
+#[test]
+fn heatmap_relights_a_shared_bin_without_leaving_a_trail_inside_it() {
+    let mut app = heatmap_app("+>+", DEFAULT_CELLS);
+    press(&mut app, KeyCode::Right);
+    assert_eq!(playback_frame(&app)[(0, 5)].fg, app.theme.flash);
+    press(&mut app, KeyCode::Right);
+    let repeated = playback_frame(&app);
+    assert_eq!(repeated[(0, 5)].symbol(), "◆");
+    assert_ne!(repeated[(0, 5)].fg, app.theme.active);
+    assert_ne!(repeated[(0, 5)].fg, app.theme.flash);
+    assert_eq!(repeated[(1, 5)].bg, app.theme.background);
+    app.motion.elapse(Duration::from_millis(120));
+    let quiet = playback_frame(&app);
+    assert_eq!(quiet[(0, 5)].bg, app.theme.background);
+    assert_eq!(quiet[(0, 5)].fg, app.theme.active);
+    press(&mut app, KeyCode::Right);
+    assert_eq!(playback_frame(&app)[(0, 5)], repeated[(0, 5)]);
+    assert!(screen(&app, 80, 24).contains("◆3 hits"));
+}
+
+#[test]
+fn heatmap_shows_activity_on_solid_blocks_and_limits_fast_flashes() {
+    let mut app = heatmap_app(&"+".repeat(66), 16);
+    app.speed.faster();
+    app.speed.faster();
+    for _ in 0..66 {
+        app.advance(State::Running);
+    }
+    app.motion.elapse(Duration::from_millis(100));
+    let lit = playback_frame(&app);
+    assert_eq!(lit[(3, 9)].symbol(), "█");
+    assert_ne!(lit[(3, 9)].fg, app.theme.accent);
+    assert_ne!(lit[(2, 9)].fg, app.theme.flash);
+    assert_ne!(lit[(2, 9)].fg, app.theme.active);
+    assert!(screen(&app, 80, 24).contains("◆64 hits"));
+    app.motion.drawn();
+    app.motion.elapse(Duration::from_millis(100));
+    let settled = playback_frame(&app);
+    assert_eq!(settled[(3, 9)].fg, app.theme.accent);
+    assert_eq!(settled[(2, 9)].fg, app.theme.active);
+}
+
 #[test]
 fn heatmap_tracks_destinations_through_rewind_resize_and_reset() {
     let program = Program::parse("+>>+<".into()).unwrap();
