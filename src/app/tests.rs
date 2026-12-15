@@ -1809,6 +1809,48 @@ fn help_keeps_actions_aligned_when_scrolling_to_the_longest_key() {
 }
 
 #[test]
+fn bars_undo_reverses_the_arrow_and_restores_the_committed_level() {
+    let mut app = test_app("++++++++++++++++");
+    app.view = View::Bars;
+    for _ in 0..16 {
+        press(&mut app, KeyCode::Right);
+    }
+    let forward = playback_frame(&app);
+    assert_eq!(forward[(79, 12)].symbol(), "↑");
+    press(&mut app, KeyCode::Left);
+    let back = playback_frame(&app);
+    assert_eq!(app.interpreter.memory(), &[15]);
+    assert_eq!(back[(79, 12)].symbol(), "↓");
+    assert_eq!(back[(79, 12)].fg, app.theme.add);
+    assert_eq!(back[(40, 12)].symbol(), forward[(40, 12)].symbol());
+    press(&mut app, KeyCode::Right);
+    assert_eq!(playback_frame(&app), forward);
+    press(&mut app, KeyCode::Left);
+    app.motion.elapse(Duration::from_millis(200));
+    let settled = playback_frame(&app);
+    assert_eq!(settled[(79, 12)].symbol(), " ");
+    assert_eq!(settled[(40, 12)].fg, app.theme.active);
+}
+
+#[test]
+fn bars_rewind_distinguishes_wrapping_writes_and_input_at_the_endpoints() {
+    let mut app = test_app("-,");
+    app.view = View::Bars;
+    press(&mut app, KeyCode::Right);
+    press(&mut app, KeyCode::Right);
+    press(&mut app, KeyCode::Left);
+    let input = playback_frame(&app);
+    assert_eq!(input[(1, 15)].symbol(), "─");
+    assert_eq!(input[(40, 5)].fg, app.theme.io);
+    assert_eq!(input[(79, 5)].symbol(), " ");
+    press(&mut app, KeyCode::Left);
+    let wrap = playback_frame(&app);
+    assert_eq!(wrap[(1, 5)].symbol(), "─");
+    assert_eq!(wrap[(79, 15)].symbol(), "↻");
+    assert!((5..=15).all(|y| wrap[(40, y)].symbol() == " "));
+}
+
+#[test]
 fn bits_rewind_lights_the_highest_changed_bit_first_and_stops_on_replay() {
     let mut app = test_app("++++++++");
     app.view = View::Bits;

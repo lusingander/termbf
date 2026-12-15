@@ -49,34 +49,43 @@ pub(super) fn render(buf: &mut Buffer, area: Rect, window: TapeWindow, app: &App
 // Keep every block at its committed height, even when a step rounds to the
 // same eighth of a row. Only the gutters carry extra symbols.
 fn highlight_change(buf: &mut Buffer, column: Rect, app: &App, addr: usize, value: u8) {
-    let Some(pulse) = app.motion.iter().rev().find(|p| {
-        p.event.ptr_after == addr
-            && matches!(p.event.change, Change::Write { .. } | Change::Input { .. })
-    }) else {
+    let rewind = app.motion.rewind();
+    let (change, t, fast) = if let Some((event, progress)) = rewind {
+        if event.ptr_before != addr {
+            return;
+        }
+        (event.change, progress, false)
+    } else if let Some(pulse) = app.motion.cell_pulse(addr) {
+        (pulse.event.change, pulse.progress(), pulse.is_fast())
+    } else {
         return;
     };
-    let change = pulse.event.change;
     let (before, after) = match change {
         Change::Write { before, after } | Change::Input { before, after, .. } => (before, after),
         _ => return,
     };
-    if before == after || after != value {
+    // Keep the instruction color in sync with UNDO, but point toward the restored level.
+    let (from, to) = if rewind.is_some() {
+        (after, before)
+    } else {
+        (before, after)
+    };
+    if from == to || to != value {
         return;
     }
     let theme = &app.theme;
     let color = theme.change(change);
-    let t = pulse.progress();
     let fade = 1. - t;
     let tip = |v| column.bottom() - 1 - (height(v, column.height).saturating_sub(1) / 8) as u16;
-    let y = tip(after);
+    let y = tip(to);
     light_row(buf, column, y, color, fade);
 
     let input = matches!(change, Change::Input { .. });
-    let wrap = !input && before.abs_diff(after) == 255;
+    let wrap = !input && from.abs_diff(to) == 255;
     if input || wrap {
         // Leave a short reference mark at the old level. A wrap crosses
         // the scale boundary without sweeping through intervening values.
-        let old = tip(before);
+        let old = tip(from);
         if old != y {
             light_row(buf, column, old, color, fade * 0.45);
             buf[(column.x - 1, old)].set_char('─').set_fg(glow::blend(
@@ -90,7 +99,7 @@ fn highlight_change(buf: &mut Buffer, column: Rect, app: &App, addr: usize, valu
         }
     }
 
-    let up = after == before.wrapping_add(1);
+    let up = to == from.wrapping_add(1);
     let symbol = match (wrap, up) {
         (true, true) => '↻',
         (true, false) => '↺',
@@ -100,7 +109,7 @@ fn highlight_change(buf: &mut Buffer, column: Rect, app: &App, addr: usize, valu
     let x = column.right();
     let mut marker = y;
     if !wrap
-        && !pulse.is_fast()
+        && !fast
         && let Some(next) = y.checked_add_signed(if up { -1 } else { 1 })
         && (column.y..column.bottom()).contains(&next)
     {
@@ -212,6 +221,40 @@ mod tests {
             let expected = if end == 0 { "█" } else { " " };
             assert!((0..8).all(|y| frame[(5, y)].symbol() == expected));
         }
+    }
+
+    #[test]
+    fn fast_steps_keep_markers_at_the_tip_and_clear_on_disable() {
+        let mut app = example(",+", &[127]);
+        step(&mut app, 160);
+        step(&mut app, 160);
+        app.motion.drawn();
+        app.motion.elapse(Duration::from_millis(50));
+        let frame = draw(&app, 8);
+        assert_eq!(frame[(9, 4)].symbol(), "↑");
+        assert_eq!(frame[(1, 7)].symbol(), " ");
+        app.monochrome = true;
+        let plain = draw(&app, 8);
+        app.monochrome = false;
+        app.motion.set_enabled(false);
+        assert_eq!(draw(&app, 8), plain);
+        assert_eq!(plain[(9, 4)].symbol(), " ");
+        assert_eq!(plain[(5, 4)].fg, app.theme.active);
+    }
+
+    #[test]
+    fn single_row_markers_stay_inside_the_last_column() {
+        let mut app = example(">>>>>>>-", b"");
+        for _ in 0..8 {
+            step(&mut app, 4);
+        }
+        let area = Rect::new(3, 2, 40, 1);
+        let window = app.tape_window(area.width);
+        let mut buf = Buffer::empty(area);
+        render(&mut buf, area, window, &app);
+        assert_eq!(buf[(area.right() - 1, area.y)].symbol(), "↺");
+        assert_eq!(buf[(area.right() - 3, area.y)].symbol(), "█");
+        assert_eq!(buf[(area.right() - 6, area.y)].symbol(), " ");
     }
 
     #[test]

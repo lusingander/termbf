@@ -127,10 +127,7 @@ fn ripple(app: &App, addr: usize, value: u8) -> Option<Ripple> {
         }
         (event.change, t, 0.1)
     } else {
-        let pulse = app.motion.iter().rev().find(|p| {
-            p.event.ptr_after == addr
-                && matches!(p.event.change, Change::Write { .. } | Change::Input { .. })
-        })?;
+        let pulse = app.motion.cell_pulse(addr)?;
         // At 4/s peaks are 18 ms apart (10% of a write). At 16/s the
         // whole carry fits in one frame. Fast writes flash together.
         let delay = if pulse.is_fast() {

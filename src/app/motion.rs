@@ -118,6 +118,15 @@ impl Motion {
         self.pulses.iter().filter(|p| p.age < p.duration)
     }
 
+    // A newer input supersedes a write to the same cell and vice versa.
+    // Pick the latest event even if the value did not change.
+    pub fn cell_pulse(&self, addr: usize) -> Option<&Pulse> {
+        self.iter().rev().find(|p| {
+            p.event.ptr_after == addr
+                && matches!(p.event.change, Change::Write { .. } | Change::Input { .. })
+        })
+    }
+
     pub fn trail(&self) -> impl Iterator<Item = (&Pulse, f32)> {
         self.pulses
             .iter()
